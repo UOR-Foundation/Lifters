@@ -72,3 +72,18 @@ int add_through(int *p, int v)
 
 	return *q++ += v;
 }
+
+unsigned int name_length(void)
+{
+	return sizeof(__func__) + __func__[0];
+}
+
+int generic(int x)
+{
+	return _Generic(x, int: 1, long: 2, default: 3) + x;
+}
+
+int known(int x)
+{
+	return __builtin_constant_p(x) * 10 + __builtin_constant_p(4) + x;
+}

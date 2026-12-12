@@ -173,7 +173,7 @@ memory emitter admits; file n is unit n), `frontier.toml` (each function lifted 
 its first cause, each file that did not compile with the default flags), and `records.json` for
 the other lane. `--check` writes nothing and says whether DIR is the current projection. Lifted
 means a definition was written and lexlean check reads it; whether its calls agree is `uorc agree`'s
-question. On `tests/c`: 70 of 76 functions lifted, and lexlean check accepts the project.
+question. On `tests/c`: 73 of 79 functions lifted, and lexlean check accepts the project.
 
 ## The memory emitter
 

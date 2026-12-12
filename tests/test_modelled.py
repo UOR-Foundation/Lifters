@@ -311,7 +311,8 @@ class Expressions(unittest.TestCase):
     def test_they_answer_as_the_compiled_originals_do(self):
         rows = {r["name"]: r for r in agree.check("tests/c/exprs.c", str(ROOT))}
         self.assertEqual(sum(r["differ"] for r in rows.values()), 0)
-        for name in ("smaller", "guarded", "with_store", "comma", "chained", "bump", "count_down", "add_through"):
+        for name in ("smaller", "guarded", "with_store", "comma", "chained", "bump", "count_down", "add_through",
+                     "name_length", "generic", "known"):
             self.assertEqual(rows[name]["agree"], 24, name)
 
     def test_a_write_on_one_side_of_a_condition_is_refused_not_dropped(self):
@@ -340,6 +341,9 @@ class Globals(unittest.TestCase):
         self.assertNotIn("g_table", text["lookup"])                                 # constant data: placed, no parameter
         self.assertRegex(text["lookup"], r"\(kStore8 memory \(\d+ : UInt64\) \(\d+ : UInt64\)\)")
         self.assertEqual(modelled.GLOBALS["k_add_counter_u0"][0][:2], ("g_counter", "counter"))
+        node = next(n for n in nodes if n["name"] == "note")
+        name, body, widths = modelled.emit(unit, node, 3)
+        self.assertEqual(modelled.record(unit, node, name, body, widths, 3)["globals"], [{"name": "g_seen_u3", "symbol": "seen", "unit": 3}])
 
     def test_they_answer_as_the_compiled_originals_do(self):
         rows = {r["name"]: r for r in agree.check("tests/c/globals.c", str(ROOT))}

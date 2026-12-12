@@ -25,7 +25,7 @@ DATA_BASE, DATA_LIMIT = 0x100000000000, 4096       # the other lane's: constant 
 STACK_BASE, STACK_LIMIT = 0x200000000000, 4096   # the other lane's: frames at addresses made up per unit, never the same twice
 FRAMED = {}       # definition name -> True when it keeps objects in a frame: a callee could write there unseen by a recording
 GLOBALS = {}      # definition name -> [(parameter, symbol, internal, bytes, writable)]: each global it names, by address
-INLINE = {"__builtin_expect"}   # builtins the model computes in place, never a boundary
+INLINE = {"__builtin_expect", "__builtin_constant_p"}   # builtins the model computes in place, never a boundary
 INDIRECT = {}     # definition name -> True when it calls through a pointer (a stand-in taken to write nothing)
 LOOPS = {}        # definition name -> how many loop definitions it carries
 BOUNDARIES = {}   # definition name -> [(symbol, argument count, variadic)]: the calls it makes, each answered by the imports map
@@ -343,6 +343,11 @@ class Function:
             where = self.place(e["inner"][0], cx)
             self.effect(e, cx, where=where)
             return self.read(where, cx)[0], t
+        if kind == "GenericSelectionExpr":
+            chosen = [a for a in e.get("inner", []) if a.get("selected")]
+            if len(chosen) != 1 or not chosen[0].get("inner"):
+                raise Refuse("GenericSelectionExpr", "no association clang marks as selected")
+            return self.expr(chosen[0]["inner"][-1], cx)
         if kind == "StmtExpr":
             return self.statement_value(e, t, cx)
         if kind == "UnaryExprOrTypeTraitExpr" and e.get("name") == "sizeof":
@@ -374,6 +379,8 @@ class Function:
         if f.get("kind") != "DeclRefExpr" or f["referencedDecl"]["kind"] != "FunctionDecl":
             return self.indirect_call(e, t, cx)
         name = f["referencedDecl"]["name"]
+        if name == "__builtin_constant_p" and len(e["inner"]) == 2:
+            return lit(self.constant_p(e["inner"][1])), t
         if name in INLINE and len(e["inner"]) == 3:   # a hint to the compiler: its value is its first argument's
             self.expr(e["inner"][2], cx)
             return self.expr(e["inner"][1], cx)[0], t
@@ -396,6 +403,17 @@ class Function:
         cx.wrappers.append(("call", ran, memory, whole, f"(kImport imports {lit(import_id(name))} {cx.memory} {' '.join(padded)})"))
         cx.memory = memory
         return (lit(0) if t.kind == "void" else cx.let(cut(whole, t.bits))), t   # the register comes back whole; a narrower result is its low bits
+
+    def constant_p(self, a):
+        """1 for a constant clang states; 0 for a value read only from the function's own parameters, which a body
+        compiled on its own cannot know; anything else (a local, a global, a call) is refused, as -O2 may fold it either way."""
+        if self.literal(a) is not None:
+            return 1
+        names = [n for n in walk(a) if n.get("kind") == "DeclRefExpr"]
+        if names and all(n["referencedDecl"]["kind"] == "ParmVarDecl" for n in names) \
+                and not any(n.get("kind") in ("CallExpr", "StmtExpr", "UnaryOperator") and n.get("opcode", "") in ("", "*", "++", "--") for n in walk(a)):
+            return 0
+        raise Refuse("__builtin_constant_p", "of a value the compiler may or may not fold")
 
     def indirect_call(self, e, t, cx):
         """A call through a pointer, as the other lane writes one: the target is looked up in the callbacks map, and the
@@ -564,6 +582,8 @@ class Function:
             return "local", ref["id"], t
         if kind == "StringLiteral":
             return "memory", lit(self.place_data(("string", e["id"]), string_bytes(e, self.unit.size(t)))), t
+        if kind == "PredefinedExpr" and e.get("inner"):   # __func__ and its kin: the string clang states
+            return self.place(e["inner"][0], cx)
         if kind == "UnaryOperator" and e.get("opcode") == "*":
             return "memory", self.expr(e["inner"][0], cx)[0], t
         if kind == "ArraySubscriptExpr":
@@ -1084,7 +1104,9 @@ def record(unit, node, name, text, widths, index=0):
             "returns": widths[0], "widths": widths[1:], "internal": node.get("storageClass") == "static",
             "indirect": INDIRECT.get(name, False), "helpers": sorted(set(re.findall(r"\((k[A-Z]\w*) ", text))), "blocks": 1, "loops": LOOPS.get(name, 0),
             "notes": ["a call through a pointer; the stand-in is taken to write nothing"] if INDIRECT.get(name) else [], "calls": [], "boundaries": [list(b) for b in BOUNDARIES.get(name, [])], "imports": bool(BOUNDARIES.get(name)),
-            "templates": [], "emitter": "uorc"}
+            "templates": [], "emitter": "uorc",
+            "globals_own": [[g[0], g[1], g[2]] for g in GLOBALS.get(name, [])],
+            "globals": [{"name": g[0], "symbol": g[1], "unit": index if g[2] else None} for g in GLOBALS.get(name, [])]}
 
 
 def walk(node):
