@@ -20,10 +20,30 @@ is to Rust. It reads a Python project and turns it into a source-linked
 
 ## Try it
 
+Lift any Python project into a Prism project that Lean's kernel checks:
+
 ```sh
-python -m pip install -e .            # Python 3.11 or later; no dependencies
-uopython lift path/to/project out     # writes out/Lifted.lex.tex and out/frontier.toml
+pip install git+https://github.com/UOR-Foundation/UOPython   # Python 3.11 or later; no dependencies
+uopython project path/to/project lifted   # writes lifted/, a complete Prism project
+cd lifted && npx prism-code@0.11.14 check # Lean's kernel checks every lifted function against CPython's answers
+uopython check path/to/project lifted     # exits 1 when lifted/ no longer matches the source
+```
+
+`project` makes the folder with `prism-code init` when it holds no project,
+then writes into `app/src` the runtime models (PyInt, PyStr, PyFloat, PyValue)
+and the lifted modules, each under 500 KB, and `frontier.toml` with every
+function's route: lifted, residue, foreign or effect, and what stopped it.
+Running the project again replaces the lifted modules and keeps the rest.
+A large project's check needs memory: the kernel checked ANIMA's 173 lifted
+functions one module at a time.
+
+In this repository:
+
+```sh
+python -m pip install -e .
+uopython lift path/to/project out     # only the modules and frontier.toml
 printf 'def-body' | uopython route    # answers as the model does
+uopython model                        # regenerates app/src from model/ and UOPython's own source
 npx prism-code check                  # Lean's kernel proves every theorem of app/
 npx prism-code build                  # writes app/.prism/build/uopython.holo and replays its vectors
 ```
@@ -45,6 +65,7 @@ npx prism-code build                  # writes app/.prism/build/uopython.holo an
 | Floats | `model/floats.py`, `app/src/Floats.lex.tex`, `model/floats.frontier.toml` | Float arithmetic, comparison, rounding and a dataclass that holds floats, each float answer checked to be CPython's double bit for bit (`UP-16`); one function that takes the str of a float, recorded as refused. |
 | Dynamic values | `model/dynamic.py`, `app/src/Dynamic.lex.tex`, `model/dynamic.frontier.toml` | Untyped parameters, fields of no modelled type, fields read from objects and from objects inside them, and PyValues read as the plain type around them (`UP-17`); one field read on an int, recorded as refused. |
 | Try | `model/tries.py`, `app/src/Tries.lex.tex`, `model/tries.frontier.toml` | `try` and `except` lifted as the body and its `else`: a body that returns, one that assigns, an `else` clause and a `try` in a loop (`UP-18`); a `try` with `finally`, recorded as refused. |
+| Logs | `model/logs.py`, `app/src/Logs.lex.tex`, `model/logs.frontier.toml` | Functions whose only effect is log and print lines, lifted as their value and their log (`UP-19`); a caller of a logging function and a log call with format arguments, recorded as not lifted. |
 | Self-lift | `app/src/Lifted.lex.tex` | The lift applied to UOPython's own source (`UP-09`). |
 
 ## The route table
@@ -107,6 +128,15 @@ function when CPython answered another. A field read that no answered input
 reaches is refused, as a loop no input enters is. Each lifted row that relies
 on any of this says so in its divergence.
 
+Log lines are outputs (`UP-19`, the io-log capability). A function whose
+only effect is `logger.<level>(message)` and `print(...)` lifts as two
+definitions: its value, with the lines removed, and its log, which answers in
+order `[level, message]` for each log call and `["print", values...]` for each
+print. CPython runs the original function with a logger that records each
+line, and the kernel checks both definitions against it. A log call with
+format arguments stays an effect, and so does a caller of a function that
+logs, until a caller's log carries its callees' lines.
+
 The lift has no model of raising, so a `try` is lifted as its body and its
 `else` (`UP-18`). An input on which CPython ran an `except` clause is not a
 vector, as an input CPython raised on is not one; every lifted row with a
@@ -138,6 +168,8 @@ Measured, not claimed:
   kernel-checked; the other takes the str of a float.
 - **The dynamic-value fixture:** 10 of 11 functions lifted, 66 CPython
   vectors, all kernel-checked; the other reads a field of an int.
+- **The log fixture:** 4 of 6 functions lifted with their logs, 62 CPython
+  vectors, all kernel-checked.
 - **The try fixture:** 5 of 6 functions lifted, 24 CPython vectors, all
   kernel-checked; the other has a `finally` clause.
 - **The instance fixture:** 10 of 12 methods lifted, 80 CPython vectors, all

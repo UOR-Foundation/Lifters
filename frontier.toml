@@ -5,34 +5,34 @@
 # by table, and each [[construct]] row is what stops the functions it counts,
 # the one that stops the most first: the work queue.
 
-# Honesty report: 2 of 106 functions are lifted; 94
-# are residue, 1 foreign and 9 effect rows.
+# Honesty report: 2 of 116 functions are lifted; 101
+# are residue, 1 foreign and 12 effect rows.
 # Residue by cause:
 #   call: 10
-#   form: 30
-#   name: 20
-#   signature: 12
+#   form: 31
+#   name: 22
+#   signature: 16
 #   state: 8
 #   type: 14
 
 spec = "uopython/register/1"
 
 [lift]
-functions = 106
+functions = 116
 lifted = 2
-residue = 94
+residue = 101
 foreign = 1
-effect = 9
+effect = 12
 
 [[construct]]
 construct = "signature outside the lift: nested function or class"
 cause = "signature"
-functions = 12
+functions = 16
 
 [[construct]]
 construct = "form outside the lift: assignment to other than one name"
 cause = "form"
-functions = 11
+functions = 12
 
 [[construct]]
 construct = "type outside the lift: tuple"
@@ -40,19 +40,19 @@ cause = "type"
 functions = 10
 
 [[construct]]
-construct = "form outside the lift: Expr statement"
-cause = "form"
-functions = 5
-
-[[construct]]
 construct = "Fs effect: pathlib"
 cause = "Fs effect"
-functions = 4
+functions = 7
 
 [[construct]]
 construct = "name outside the lift: ast"
 cause = "name"
-functions = 4
+functions = 6
+
+[[construct]]
+construct = "form outside the lift: Expr statement"
+cause = "form"
+functions = 5
 
 [[construct]]
 construct = "Process effect: sys"
@@ -267,14 +267,14 @@ functions = 1
 [[residue]]
 kappa = "9c3afa26cf94277b4a56ebf6637880ed3e6c8e99c68438a4053262965384b53e"
 function = "__main__.py::name_theorems"
-source = "__main__.py:56"
+source = "__main__.py:108"
 reason = "form"
 detail = "form outside the lift: assignment to other than one name"
 
 [[residue]]
 kappa = "6f7b9ab06dee1973088032da4e7a920d805c6203496fd0ec601951377e80602d"
 function = "__main__.py::parts"
-source = "__main__.py:37"
+source = "__main__.py:89"
 reason = "form"
 detail = "form outside the lift: assignment to other than one name"
 
@@ -323,511 +323,560 @@ detail = "signature outside the lift: nested function or class"
 [[residue]]
 kappa = "13359f58384077cafa35b39accd229ee8f614f887406d406f217450ee0a1e62d"
 function = "lift.py::Fields.__deepcopy__"
-source = "lift.py:1358"
+source = "lift.py:1426"
 reason = "state"
 detail = "state outside the lift: uses self as a value"
 
 [[residue]]
 kappa = "ed849863b42910d5a4a7267c832105425228a19063ed0674bb990a5a6a2f9e57"
 function = "lift.py::Fields.__getattr__"
-source = "lift.py:1352"
+source = "lift.py:1420"
 reason = "state"
 detail = "state outside the lift: uses self as a value"
 
 [[residue]]
 kappa = "c65f58de36aaa6c7082795b94c62227f3ec6c24ae25dd0b7869bec9fdfa53fb9"
 function = "lift.py::Fn.__init__"
-source = "lift.py:157"
+source = "lift.py:221"
 reason = "form"
 detail = "form outside the lift: assignment to other than one name"
 
 [[residue]]
 kappa = "0b5fce9ab27b87342daf79f94917c8fd41fbbae0e4db03c2fe7bb1ca0efaef04"
 function = "lift.py::FnCtx.brk"
-source = "lift.py:1086"
+source = "lift.py:1154"
 reason = "form"
 detail = "form outside the lift: raise"
 
 [[residue]]
 kappa = "23c58f3657e36a3a841a1d5d48bb4b35f2e4fd9bc5737e18a76ab51b35627d77"
 function = "lift.py::FnCtx.fall"
-source = "lift.py:1077"
+source = "lift.py:1145"
 reason = "type"
 detail = "type outside the lift: tuple"
 
 [[residue]]
 kappa = "db55802f71b9329dfd181d4c2128fa9640995c7bae994070b3844ea1e70471e3"
 function = "lift.py::FnCtx.ret"
-source = "lift.py:1083"
+source = "lift.py:1151"
 reason = "call"
 detail = "call outside the lift: self.fall"
 
 [[residue]]
 kappa = "7fcf15d0d6a8a215524b4f2814bcebfcf176c50f4102baffa499d234754a1396"
 function = "lift.py::Lifter.__init__"
-source = "lift.py:404"
+source = "lift.py:468"
 reason = "form"
 detail = "form outside the lift: assignment to other than one name"
 
 [[residue]]
 kappa = "1e919a66db99826c971b2f2594d1bcf5bc86a21575be5923179cadad135f6bdf"
 function = "lift.py::Lifter.block"
-source = "lift.py:777"
+source = "lift.py:845"
 reason = "name"
 detail = "name outside the lift: ast"
 
 [[residue]]
-kappa = "23cd1a3478858f92bf8f08f97df9f44fde851642ff957518852181b299a782ad"
+kappa = "7719a4646039a34cda5e4757f8bef99711a7ed7ac6d48c9bc38cadc817adab1c"
 function = "lift.py::Lifter.call"
-source = "lift.py:612"
+source = "lift.py:678"
 reason = "form"
 detail = "form outside the lift: raise"
 
 [[residue]]
 kappa = "72ce2d74a768164cab085398178d3e732ada5c989172cb6edc2bcdc6efa3085c"
 function = "lift.py::Lifter.call_text"
-source = "lift.py:701"
+source = "lift.py:769"
 reason = "state"
 detail = "state outside the lift: reads self.lifted, a field outside the class's record"
 
 [[residue]]
 kappa = "291ca4e53c7abffeb205ea0ceed024aaf98eea6a5ff50785409c335069ab6f8e"
 function = "lift.py::Lifter.compare"
-source = "lift.py:729"
+source = "lift.py:797"
 reason = "call"
 detail = "call outside the lift: type"
 
 [[residue]]
 kappa = "732dcf2496832e3d9d5d8736a6733c9b403552c3e0b75c0a75976b6982ff1dfd"
 function = "lift.py::Lifter.comprehension"
-source = "lift.py:594"
+source = "lift.py:660"
 reason = "form"
 detail = "form outside the lift: and/or over non-bools returns an operand, not a bool"
 
 [[residue]]
-kappa = "81e898c3332c782a28827132274a777f1e5f16b18439b096b864a361c9398fdb"
+kappa = "6857d373d9c6a2d1fc86d3aadc0c28f357394ac2765670b46eb5a7bf47f4bfe6"
 function = "lift.py::Lifter.expr"
-source = "lift.py:413"
+source = "lift.py:477"
 reason = "name"
 detail = "name outside the lift: ast"
 
 [[residue]]
 kappa = "fc5a02292d7d0f26c90a34f3f7770ba23796ae306c124bfbbdd779676d412d74"
 function = "lift.py::Lifter.iterable"
-source = "lift.py:876"
+source = "lift.py:944"
 reason = "name"
 detail = "name outside the lift: ast"
 
 [[residue]]
 kappa = "265a62219498e9d22142ac2c2daa71334cc5ca418b6cfc6708a2b23fb7beec40"
 function = "lift.py::Lifter.loop"
-source = "lift.py:967"
+source = "lift.py:1035"
 reason = "state"
 detail = "state outside the lift: reads self.fn, a field outside the class's record"
 
 [[residue]]
 kappa = "e76bde0be81fec6179a6fa50f681a123b39b6a0db817a1b49ba558496090149e"
 function = "lift.py::Lifter.measure"
-source = "lift.py:931"
+source = "lift.py:999"
 reason = "call"
 detail = "call outside the lift: Refuse"
 
 [[residue]]
 kappa = "192a1d10f9a45895ea08ec041e3a13b2e5ec574f86c762e565d07ffafa56b92c"
 function = "lift.py::Lifter.number"
-source = "lift.py:726"
+source = "lift.py:794"
 reason = "name"
 detail = "name outside the lift: INT"
 
 [[residue]]
 kappa = "8ae9f8dddb4c743066fdd46ac9a4e31c69df930d109bc4173dad89838d37b92e"
 function = "lift.py::Lifter.read"
-source = "lift.py:408"
+source = "lift.py:472"
 reason = "name"
 detail = "name outside the lift: OPAQUE"
 
 [[residue]]
 kappa = "ffb63db007bd55efd8041cb8c2de59e4afd07b96889a115a109c9d4121c13711"
 function = "lift.py::Lifter.source"
-source = "lift.py:892"
+source = "lift.py:960"
 reason = "form"
 detail = "form outside the lift: assignment to other than one name"
 
 [[residue]]
 kappa = "383a7f59937331731cbfa7667dd6de6410e63059dff10b5dae74a299205cfe66"
 function = "lift.py::Lifter.source.<locals>.names"
-source = "lift.py:896"
+source = "lift.py:964"
 reason = "signature"
 detail = "signature outside the lift: nested function or class"
 
 [[residue]]
 kappa = "2340d6afb7053f0a3958d623417aed2923f535dfed0f1c69a057e410e337ee40"
 function = "lift.py::Lifter.truth"
-source = "lift.py:712"
+source = "lift.py:780"
 reason = "name"
 detail = "name outside the lift: BOOL"
 
 [[residue]]
 kappa = "30d8bd8b221c5da1b7b89ba14da32f7c621a2a2f73f902fd4f031a7d086b9281"
 function = "lift.py::LoopCtx.__init__"
-source = "lift.py:1093"
+source = "lift.py:1161"
 reason = "form"
 detail = "form outside the lift: assignment to other than one name"
 
 [[residue]]
 kappa = "0f87747e469675027119bae43cbdbe1235f4c73f17ba5c225337c42f488ec0ec"
 function = "lift.py::LoopCtx.brk"
-source = "lift.py:1116"
+source = "lift.py:1184"
 reason = "state"
 detail = "state outside the lift: writes self.fresh, a field outside the class's record"
 
 [[residue]]
 kappa = "c1b2806f05e82b50640e383bd0d36dbb403174cef5791ff839dd282915a6ec45"
 function = "lift.py::LoopCtx.fall"
-source = "lift.py:1112"
+source = "lift.py:1180"
 reason = "state"
 detail = "state outside the lift: writes self.fresh, a field outside the class's record"
 
 [[residue]]
 kappa = "a4d3931d5e7bee85e1d576d84a03e8fb343f965340b3468dc26aab403961e1aa"
 function = "lift.py::LoopCtx.record"
-source = "lift.py:1098"
+source = "lift.py:1166"
 reason = "state"
 detail = "state outside the lift: reads self.carried, a field outside the class's record"
 
 [[residue]]
 kappa = "b30255f09c6d078217cb7d7acba83fd7408090ef775763fcf517d594eade295a"
 function = "lift.py::LoopCtx.ret"
-source = "lift.py:1121"
+source = "lift.py:1189"
 reason = "form"
 detail = "form outside the lift: changes state and returns a value"
 
 [[residue]]
 kappa = "4da6d4cfb4343594f69a8d016ef678a0b0bef59b50a20eb166ec5be340204b1c"
 function = "lift.py::Marked.mark"
-source = "lift.py:1344"
+source = "lift.py:1412"
 reason = "form"
 detail = "form outside the lift: keyword arguments"
 
 [[residue]]
 kappa = "5c91474f37b8ba7ff7d025c2a61f857c2bcf84f083f67559b39f42cc187bc1a1"
 function = "lift.py::Marked.visit_DictComp"
-source = "lift.py:1338"
+source = "lift.py:1406"
 reason = "form"
 detail = "form outside the lift: Expr statement"
 
 [[residue]]
 kappa = "902e0531b92c6a7eec472052329d4ffe928438b6800cb576b3547f5319930eb9"
 function = "lift.py::Marked.visit_ListComp"
-source = "lift.py:1333"
+source = "lift.py:1401"
 reason = "form"
 detail = "form outside the lift: Expr statement"
 
 [[residue]]
 kappa = "c604c7d9440b70eea5cce7db7593ff612f7c36fcdcef13351b14b346341d4d30"
 function = "lift.py::Refuse.__init__"
-source = "lift.py:85"
+source = "lift.py:91"
 reason = "form"
 detail = "form outside the lift: Expr statement"
 
 [[residue]]
 kappa = "6340b3877ca66722a638693461ac786d964c3451653ea602e7bbaa58e75ba687"
 function = "lift.py::aliases"
-source = "lift.py:1183"
+source = "lift.py:1251"
 reason = "call"
 detail = "call outside the lift: set"
 
 [[residue]]
 kappa = "03b7c664162bdd4a6780d6eef80724a648af44b7fdc1d1d98d5b8a73b67a894b"
 function = "lift.py::ann_type"
-source = "lift.py:102"
+source = "lift.py:166"
 reason = "call"
 detail = "call outside the lift: strict_type"
 
 [[residue]]
 kappa = "3db6bf4a6bd27e359e7704966c3eef40201f53bf3187411a136e18863a0284dc"
 function = "lift.py::as_fields"
-source = "lift.py:1362"
+source = "lift.py:1430"
 reason = "name"
 detail = "name outside the lift: dict"
 
 [[residue]]
 kappa = "c889a459b18a3d7b547a57d0de08d32e42b8f0011f3d53d23bc5b6fc75f0be5a"
 function = "lift.py::box"
-source = "lift.py:372"
+source = "lift.py:436"
 reason = "name"
 detail = "name outside the lift: OPAQUE"
 
 [[residue]]
 kappa = "d86836f579e30600124ff7a88ab06d94738c7ed16c0f20e6b55c37ac1f2e4437"
 function = "lift.py::changed_in_place"
-source = "lift.py:1148"
+source = "lift.py:1216"
 reason = "type"
 detail = "type outside the lift: tuple"
 
 [[residue]]
 kappa = "f181afdc416ec1ed3d6d62bbb4be1a4aac8afbbaf1bd7469f294e27cb274584e"
 function = "lift.py::ends"
-source = "lift.py:1198"
+source = "lift.py:1266"
 reason = "type"
 detail = "type outside the lift: tuple"
 
 [[residue]]
 kappa = "6ad6f4030458e35eea98ded90b9a7e845fc53b6042d45995d4f3f200ba0cf00e"
 function = "lift.py::equal_text"
-source = "lift.py:388"
+source = "lift.py:452"
 reason = "name"
 detail = "name outside the lift: INT"
 
 [[residue]]
 kappa = "b6a2a9559f0c3914d87d4aa9d76fbf0eddca336a904f70261783a34ebb604644"
 function = "lift.py::field_lex"
-source = "lift.py:139"
+source = "lift.py:203"
 reason = "call"
 detail = "call outside the lift: str.strip"
 
 [[residue]]
 kappa = "104cbb7291be68d943f9cfa22fc0d9030180f41385924e88610db98c89373ed0"
 function = "lift.py::holds"
-source = "lift.py:360"
+source = "lift.py:424"
 reason = "form"
 detail = "form outside the lift: Expr statement"
 
 [[residue]]
 kappa = "430c839a5ae50e0e1815fe25a7e2e0bd94f1c495362253977c28ca9bf4e696bf"
 function = "lift.py::ident"
-source = "lift.py:147"
+source = "lift.py:211"
 reason = "name"
 detail = "name outside the lift: re"
 
 [[residue]]
 kappa = "5c9d9b812b1b933aaf31833cc12f06ef0eaa98110d76edd1e345b82906e265e6"
 function = "lift.py::infer"
-source = "lift.py:174"
+source = "lift.py:238"
 reason = "form"
 detail = "form outside the lift: assignment to other than one name"
 
 [[residue]]
 kappa = "ada3a50a2c365aa2bf83d87fe560e43047e84d69e0b1db2b1fe9086f7178f704"
 function = "lift.py::infer.<locals>.lit_type"
-source = "lift.py:218"
+source = "lift.py:282"
 reason = "signature"
 detail = "signature outside the lift: nested function or class"
 
 [[residue]]
 kappa = "4e8851571fec6bce2ee113adc665b9f94b36f90b39ea859eda09ca8bc51a7c74"
 function = "lift.py::infer.<locals>.unknown"
-source = "lift.py:215"
+source = "lift.py:279"
 reason = "signature"
 detail = "signature outside the lift: nested function or class"
 
 [[residue]]
 kappa = "074029c51037aac66404ad38141c0be44c48bb7309aa82abf2acdbd2815fdc56"
 function = "lift.py::init_fields"
-source = "lift.py:1489"
+source = "lift.py:1570"
 reason = "form"
 detail = "form outside the lift: assignment to other than one name"
 
 [[residue]]
 kappa = "34cdf2cf391f78afbae569e0fb7e6a21bbf38d0b70adc462b83f9096346b2aff"
 function = "lift.py::lex_name"
-source = "lift.py:1133"
+source = "lift.py:1201"
 reason = "name"
 detail = "name outside the lift: re"
 
 [[residue]]
-kappa = "4a07933e1f29d9ea372d5db4c4cd11cb536747a88443c1f848c4505568f4a48b"
+kappa = "3cf01d1d1db5ab2ba1043c5064bb17694643bc78a436ee22380077a36690b598"
 function = "lift.py::lift_tree"
-source = "lift.py:1550"
+source = "lift.py:1631"
 reason = "form"
 detail = "form outside the lift: and/or over non-bools returns an operand, not a bool"
 
 [[residue]]
 kappa = "86b5f821bea05fb553a5905ae0a89886c344bf8017de3f3725a5b86392bb769d"
 function = "lift.py::lit_float"
-source = "lift.py:311"
+source = "lift.py:375"
 reason = "form"
 detail = "form outside the lift: Import statement"
 
 [[residue]]
 kappa = "9fdc411e525e61d1621791769019535538c5e5e06fa75533e33fa7f8fedc27cb"
 function = "lift.py::lit_str"
-source = "lift.py:300"
+source = "lift.py:364"
 reason = "form"
 detail = "form outside the lift: a slice"
 
 [[residue]]
+kappa = "d80a90388bd8339928b4db0c02c01c830e0e9b7a788e5dd23e46f90aa28d1b45"
+function = "lift.py::log_call"
+source = "lift.py:102"
+reason = "name"
+detail = "name outside the lift: ast"
+
+[[residue]]
+kappa = "395506e42872aa13926f4e8c228745466ffc78ff43b7807ccb1ec899a2bf76ba"
+function = "lift.py::log_split"
+source = "lift.py:113"
+reason = "name"
+detail = "name outside the lift: ast"
+
+[[residue]]
+kappa = "377ce42309c5deae7e953c1cd469a16d6d5c3ad743d9d7c98fa5ce0adeab7cd6"
+function = "lift.py::log_split.<locals>.Gather.visit_Expr"
+source = "lift.py:133"
+reason = "signature"
+detail = "signature outside the lift: nested function or class"
+
+[[residue]]
+kappa = "a30785b5aec6623c0bd4cc58f8fcc54a05c1d4e932206948847bb595aba0665e"
+function = "lift.py::log_split.<locals>.Gather.visit_Return"
+source = "lift.py:142"
+reason = "signature"
+detail = "signature outside the lift: nested function or class"
+
+[[residue]]
+kappa = "2e4609a811780ba74d2725dd1ecf47274db5595d6dd525df7597e98c54b4ac24"
+function = "lift.py::log_split.<locals>.Quiet.visit_Expr"
+source = "lift.py:129"
+reason = "signature"
+detail = "signature outside the lift: nested function or class"
+
+[[residue]]
 kappa = "44d2778753a5f8e4c943c1a4f45f9efd51d756d1e831b09b340f65d5571197eb"
 function = "lift.py::merge"
-source = "lift.py:1172"
+source = "lift.py:1240"
 reason = "type"
 detail = "type outside the lift: tuple"
 
 [[residue]]
 kappa = "c69b0398f5e3b50a0fdddf54d4446a9ea4bb4637190326209b16a52a24273a6d"
 function = "lift.py::plain_annotation"
-source = "lift.py:110"
+source = "lift.py:174"
 reason = "form"
 detail = "form outside the lift: Expr statement"
 
 [[residue]]
 kappa = "8529e4fd89367d4de8a0e1d516e91e7f0558b20e33f973aa942861715d8b1d12"
 function = "lift.py::pv_text"
-source = "lift.py:335"
+source = "lift.py:399"
 reason = "name"
 detail = "name outside the lift: NONE"
 
 [[residue]]
 kappa = "2652f14f21388fba3c99222b4e5cbd4c55ee40ad5d0a385e995d1c9bf217d866"
 function = "lift.py::render"
-source = "lift.py:1695"
+source = "lift.py:1798"
 reason = "form"
 detail = "form outside the lift: str operator Mod"
 
 [[residue]]
-kappa = "c48a14eaa20b96ded1663efd651fbe989816319063bf1fb530600bbbb0cf25cf"
-function = "lift.py::run_python.<locals>.tracer"
-source = "lift.py:1315"
+kappa = "862e380c99085a764c5a391bf427ac405e78f55a04e12870ae26bcefc482c152"
+function = "lift.py::run_body"
+source = "lift.py:1466"
+reason = "form"
+detail = "form outside the lift: assignment to other than one name"
+
+[[residue]]
+kappa = "82f4f9a8ab574a7a38fddfc00843ef656fd4113deaaa700f13adb8ebadf9eda8"
+function = "lift.py::run_body.<locals>.need"
+source = "lift.py:1469"
 reason = "signature"
 detail = "signature outside the lift: nested function or class"
 
 [[residue]]
-kappa = "7f9bf24ecbf122baad6df22cff17317761adf4b43c811cae611bc3b767dcce97"
+kappa = "0b464ffa0b93db50749e82d80b96d6324c25d126118caa92196fd2298be37b89"
+function = "lift.py::run_body.<locals>.plain"
+source = "lift.py:1478"
+reason = "signature"
+detail = "signature outside the lift: nested function or class"
+
+[[residue]]
+kappa = "c48a14eaa20b96ded1663efd651fbe989816319063bf1fb530600bbbb0cf25cf"
+function = "lift.py::run_python.<locals>.tracer"
+source = "lift.py:1383"
+reason = "signature"
+detail = "signature outside the lift: nested function or class"
+
+[[residue]]
+kappa = "25ded46d71ea90996222a4f4b274d1e5e1025a0782eecbaf2c0201a020c8ca90"
 function = "lift.py::run_untraced"
-source = "lift.py:1376"
+source = "lift.py:1444"
 reason = "form"
 detail = "form outside the lift: Import statement"
 
 [[residue]]
+kappa = "d3ba25a76d366362374853b090defc8db86b85a18e4a5e9e72418ee4091f00f8"
+function = "lift.py::run_untraced.<locals>.Logger.__getattr__"
+source = "lift.py:1459"
+reason = "signature"
+detail = "signature outside the lift: nested function or class"
+
+[[residue]]
 kappa = "2f2d1a7bd36c27ed59e55ab1c291ab2ccabf1ae54cef9bdb4d4b436bad87c9bf"
 function = "lift.py::run_untraced.<locals>.hit"
-source = "lift.py:1380"
-reason = "signature"
-detail = "signature outside the lift: nested function or class"
-
-[[residue]]
-kappa = "1458a6f93ef9f72f22ee01a4a9658884da6c6072fe7233932983730cdbac3d7c"
-function = "lift.py::run_untraced.<locals>.need"
-source = "lift.py:1389"
-reason = "signature"
-detail = "signature outside the lift: nested function or class"
-
-[[residue]]
-kappa = "0c38b8c5335220abe23659af07dbfce8be48a9c388d5beced5cd9d68042bcea0"
-function = "lift.py::run_untraced.<locals>.plain"
-source = "lift.py:1398"
+source = "lift.py:1448"
 reason = "signature"
 detail = "signature outside the lift: nested function or class"
 
 [[residue]]
 kappa = "b601dc538a0389f88bae9630cda4e7245d83cb1fa1378d08caf7e6a9c493a225"
 function = "lift.py::samples.<locals>.distinct"
-source = "lift.py:1278"
+source = "lift.py:1346"
 reason = "signature"
 detail = "signature outside the lift: nested function or class"
 
 [[residue]]
 kappa = "876a0204a2017dff4d643f47826687af57fdeb30069d413d50299469ef6352dd"
 function = "lift.py::samples.<locals>.instance"
-source = "lift.py:1252"
+source = "lift.py:1320"
 reason = "signature"
 detail = "signature outside the lift: nested function or class"
 
 [[residue]]
 kappa = "6701677ccb24117108de846d5c5e6a848847bf43696e0ce5ddab3bd0922b43a9"
 function = "lift.py::samples.<locals>.one"
-source = "lift.py:1258"
+source = "lift.py:1326"
 reason = "signature"
 detail = "signature outside the lift: nested function or class"
 
 [[residue]]
 kappa = "9b01a935ec4dfe43ba6117f52bbdb4cdc72c68548d168ea1e760560302a8e752"
 function = "lift.py::seed_of"
-source = "lift.py:1673"
+source = "lift.py:1776"
 reason = "type"
 detail = "type outside the lift: a bool in an f-string"
 
 [[residue]]
 kappa = "9566ae9028bd4f9cf256c3ef65cf6d46dd7ad0009c4ac0700844c64b35db0c1f"
 function = "lift.py::settle"
-source = "lift.py:1163"
+source = "lift.py:1231"
 reason = "name"
 detail = "name outside the lift: OPAQUE"
 
 [[residue]]
 kappa = "896e6e6d4d7c80a680a0f5d44ee4f27920cda675a037b262cc6b6d2c092c8fb3"
 function = "lift.py::state_text"
-source = "lift.py:380"
+source = "lift.py:444"
 reason = "type"
 detail = "type outside the lift: tuple"
 
 [[residue]]
 kappa = "ac1e7dcb305b39ba472705c311537175b15d67ca8fbe23cfac189d2cd17a6118"
 function = "lift.py::state_value_text"
-source = "lift.py:384"
+source = "lift.py:448"
 reason = "type"
 detail = "type outside the lift: tuple"
 
 [[residue]]
 kappa = "249d9113b05fe916a257ebf0eb2b6590e2219ed6a402191d46de45695a74b356"
 function = "lift.py::stored"
-source = "lift.py:1137"
+source = "lift.py:1205"
 reason = "type"
 detail = "type outside the lift: tuple"
 
 [[residue]]
 kappa = "f330658e9709547e797ca71ced962f96eafe048ae9c7da95879d8b9c3c960429"
 function = "lift.py::strict_type"
-source = "lift.py:119"
+source = "lift.py:183"
 reason = "name"
 detail = "name outside the lift: ast"
 
 [[residue]]
 kappa = "5dd669ee315327201d58edb0f40617b774da5c8d04970245f7c609302dd525af"
 function = "lift.py::to_float"
-source = "lift.py:1159"
+source = "lift.py:1227"
 reason = "name"
 detail = "name outside the lift: FLT"
 
 [[residue]]
 kappa = "1c34c38a5a039b65ddd142c5080db9343b59f4fa81c2b36c0b2a163c4b98a062"
 function = "lift.py::topo"
-source = "lift.py:1680"
+source = "lift.py:1783"
 reason = "form"
 detail = "form outside the lift: assignment to other than one name"
 
 [[residue]]
 kappa = "85baf59989935de85d424b690bb4d6b7a9bb47120e641287aa1b548d3f71c8c5"
 function = "lift.py::topo.<locals>.go"
-source = "lift.py:1683"
+source = "lift.py:1786"
 reason = "signature"
 detail = "signature outside the lift: nested function or class"
 
 [[residue]]
 kappa = "4c8f0c40d463415a2e9287794dea53d9bf3b02254812c88ce724b21d03852376"
 function = "lift.py::type_of"
-source = "lift.py:1428"
+source = "lift.py:1509"
 reason = "name"
 detail = "name outside the lift: bool"
 
 [[residue]]
 kappa = "a2c693d56d3a49268bc0a9b0271e32782246c0058f66693675904504d9c0d6c4"
 function = "lift.py::typed_text"
-source = "lift.py:368"
+source = "lift.py:432"
 reason = "name"
 detail = "name outside the lift: PV"
 
 [[residue]]
 kappa = "22c6e4305c47c214530f706bb82eb5201c6796aa523cf6355a284a44b2b28d25"
 function = "lift.py::used_helpers"
-source = "lift.py:1663"
+source = "lift.py:1766"
 reason = "form"
 detail = "form outside the lift: assignment to other than one name"
 
 [[residue]]
 kappa = "7ff9b17d4ba30de2018161edcdf7524242191ca2c1c0f8613a377b15b1e9d4c8"
 function = "lift.py::value_text"
-source = "lift.py:325"
+source = "lift.py:389"
 reason = "name"
 detail = "name outside the lift: bool"
 
@@ -923,57 +972,75 @@ reason = "form"
 detail = "form outside the lift: assignment to other than one name"
 
 [[foreign]]
-kappa = "3e778ec15a66fac098a107d088b9ab2f6743803a7fbaab0aed2d5e4352dba6ed"
+kappa = "a7f9ae8c2ab69b248c06c6bd0e6ecc613a21482ac2eebd027e9795bace59bdfa"
 function = "__main__.py::model"
-source = "__main__.py:63"
+source = "__main__.py:115"
 detail = "uses requests, a library with no LexLean model"
+
+[[effect]]
+kappa = "7c1990168b7ecdc56676c091e1f7ccd0a18d904c900df22490bd7f0b18c9652f"
+function = "__main__.py::check"
+source = "__main__.py:78"
+effect = "Fs effect: pathlib"
 
 [[effect]]
 kappa = "718e9a928660ea4f8d91030d8caf602ac4aa31036fc2c8d85b2e7c28f37c950d"
 function = "__main__.py::entry"
-source = "__main__.py:111"
+source = "__main__.py:177"
 effect = "Process effect: sys"
+
+[[effect]]
+kappa = "1fef65cfe69cf7df59bc785a4354b53a4afecc76f2fff50033d94608f701ed15"
+function = "__main__.py::generated"
+source = "__main__.py:43"
+effect = "Fs effect: pathlib"
 
 [[effect]]
 kappa = "3209bc8f59916006a18ae5fa99c524e3e109a1b79da835e21f32fb274bfafefd"
 function = "__main__.py::lift_to"
-source = "__main__.py:26"
+source = "__main__.py:32"
 effect = "Fs effect: pathlib"
 
 [[effect]]
-kappa = "74030789ee9d8d54fb2af8baa0d59ab13f04cd5831f51d7e8ff786a624ede08c"
+kappa = "056cd5591f70ed49e7cb69621f7d375690a9047889b085dc3a78e4e2adb147a0"
 function = "__main__.py::main"
-source = "__main__.py:86"
+source = "__main__.py:140"
 effect = "Process effect: sys"
+
+[[effect]]
+kappa = "12444596d559622d336b745a093a6dada0339e600e5e97733c06406b6cbef9ae"
+function = "__main__.py::project"
+source = "__main__.py:57"
+effect = "Fs effect: pathlib"
 
 [[effect]]
 kappa = "389b4135191ae5cd5614cc469e367ad92cf7772f43ee37f385a60774c2379547"
 function = "__main__.py::write"
-source = "__main__.py:20"
+source = "__main__.py:26"
 effect = "Fs effect: pathlib"
 
 [[effect]]
 kappa = "7e16ae961444eb4c26d2f3c0f66fd31c6ad0d176ae9818d1f8067c91365aea3d"
 function = "lift.py::collect"
-source = "lift.py:1435"
+source = "lift.py:1516"
 effect = "Fs effect: pathlib"
 
 [[effect]]
 kappa = "dbaa13c2e136b12f0b3a771fcf29609d00ba744221d3239dabadeaeca296ca36"
 function = "lift.py::names_in"
-source = "lift.py:90"
+source = "lift.py:154"
 effect = "Async effect: coroutine or generator"
 
 [[effect]]
 kappa = "f0766026b48d9268afcb23091ac2f5f8ef1c993c7f628c042d166a9cc34dcf75"
 function = "lift.py::run_python"
-source = "lift.py:1309"
+source = "lift.py:1377"
 effect = "Process effect: sys"
 
 [[effect]]
 kappa = "403d6409b05a247299d9cc3f01953f34b0f0547241dc8d2a50324770c0c63823"
 function = "lift.py::samples"
-source = "lift.py:1219"
+source = "lift.py:1287"
 effect = "Random effect: random"
 
 [[effect]]
@@ -985,12 +1052,12 @@ effect = "Fs effect: pathlib"
 [[lifted]]
 kappa = "df0adb5411917f784e6915b9c1f82b9f3250b26371553f5da3581cc6bfc6aed8"
 function = "lift.py::FnCtx.__init__"
-source = "lift.py:1074"
+source = "lift.py:1142"
 definition = "Lifted::py_lift_py_FnCtx_init"
 divergence = "a parameter or field with no type the lift models is held as a PyValue and sampled from plain values only; the vectors cover only inputs CPython answered"
 
 [[lifted]]
 kappa = "2ea29f1cb097fd24dc7549314733b6caf35b02424335fde57df162861c99a0e1"
 function = "lift.py::lit_int"
-source = "lift.py:296"
+source = "lift.py:360"
 definition = "Lifted::py_lift_py_lit_int"

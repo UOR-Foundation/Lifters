@@ -11,6 +11,7 @@
 \importmodule{Floats}
 \importmodule{Dynamic}
 \importmodule{Tries}
+\importmodule{Logs}
 \title{Text application model}
 \begin{semanticmodule}
 definition{
