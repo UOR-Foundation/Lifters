@@ -20,7 +20,7 @@ PRISM = "prism-code@0.11.14"
 # The runtime models every lift links: the one source of PyInt, PyStr, PyFloat and PyValue, carried in the package.
 RUNTIME = pathlib.Path(__file__).resolve().parent / "runtime"
 # The authored Python each lift capability is held to: (model/NAME.py, its LexLean module, its row of model/ids.toml).
-FIXTURES = [("loops", "Loops", "UP-12"), ("classes", "Classes", "UP-13"), ("instances", "Instances", "UP-14"), ("floats", "Floats", "UP-16"), ("dynamic", "Dynamic", "UP-17"), ("tries", "Tries", "UP-18"), ("logs", "Logs", "UP-19")]
+FIXTURES = [("loops", "Loops", "UP-12"), ("classes", "Classes", "UP-13"), ("instances", "Instances", "UP-14"), ("floats", "Floats", "UP-16"), ("dynamic", "Dynamic", "UP-17"), ("tries", "Tries", "UP-18"), ("logs", "Logs", "UP-19"), ("calls", "Calls", "UP-20")]
 
 
 def write(path, text):

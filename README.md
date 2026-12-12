@@ -66,6 +66,7 @@ npx prism-code build                  # writes app/.prism/build/uopython.holo an
 | Dynamic values | `model/dynamic.py`, `app/src/Dynamic.lex.tex`, `model/dynamic.frontier.toml` | Untyped parameters, fields of no modelled type, fields read from objects and from objects inside them, and PyValues read as the plain type around them (`UP-17`); one field read on an int, recorded as refused. |
 | Try | `model/tries.py`, `app/src/Tries.lex.tex`, `model/tries.frontier.toml` | `try` and `except` lifted as the body and its `else`: a body that returns, one that assigns, an `else` clause and a `try` in a loop (`UP-18`); a `try` with `finally`, recorded as refused. |
 | Logs | `model/logs.py`, `app/src/Logs.lex.tex`, `model/logs.frontier.toml` | Functions whose only effect is log and print lines, lifted as their value and their log (`UP-19`); a caller of a logging function and a log call with format arguments, recorded as not lifted. |
+| Calls | `model/calls.py`, `app/src/Calls.lex.tex`, `model/calls.frontier.toml` | Calls of the project's own functions and methods with keyword arguments in any order and literal defaults left out (`UP-20`); a keyword the callee does not take and a computed default, recorded as refused. |
 | Self-lift | `app/src/Lifted.lex.tex` | The lift applied to UOPython's own source (`UP-09`). |
 
 ## The route table
@@ -168,6 +169,8 @@ Measured, not claimed:
   kernel-checked; the other takes the str of a float.
 - **The dynamic-value fixture:** 10 of 11 functions lifted, 66 CPython
   vectors, all kernel-checked; the other reads a field of an int.
+- **The call fixture:** 10 of 12 functions lifted, 78 CPython vectors, all
+  kernel-checked.
 - **The log fixture:** 4 of 6 functions lifted with their logs, 62 CPython
   vectors, all kernel-checked.
 - **The try fixture:** 5 of 6 functions lifted, 24 CPython vectors, all

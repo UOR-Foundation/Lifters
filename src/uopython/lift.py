@@ -676,8 +676,8 @@ class Lifter:
         return self.loop(loop, inner, lambda after: after[out])
 
     def call(self, e, env):
-        if e.keywords:
-            raise Refuse("form", "form outside the lift: keyword arguments")
+        if any(k.arg is None for k in e.keywords):
+            raise Refuse("form", "form outside the lift: ** in a call")
         fobj = e.func
         if isinstance(fobj, ast.Attribute) and isinstance(fobj.value, ast.Name) and self.fn.cls and fobj.value.id in (self.fn.receiver, self.fn.cls):
             key = f"{self.fn.cls}.{fobj.attr}"
@@ -715,6 +715,10 @@ class Lifter:
         if not isinstance(fobj, ast.Name):
             raise Refuse("call", f"call outside the lift: {ast.unparse(fobj)[:60]}")
         f = fobj.id
+        if f in self.lifted and (e.keywords or len(e.args) < len(self.lifted[f].params)):
+            e = ast.Call(func=e.func, args=self.spread(e, self.lifted[f]), keywords=[])
+        if e.keywords:
+            raise Refuse("form", "form outside the lift: keyword arguments")
         args = [self.expr(x, env) for x in e.args]
         if f == "abs" and len(args) == 1 and args[0][1] == INT:
             x = args[0][0]
@@ -765,6 +769,26 @@ class Lifter:
         if f == self.fn.key:
             raise Refuse("call", "call outside the lift: a call of the function itself, whose measure is not derived")
         raise Refuse("call", f"call outside the lift: {f}")
+
+    def spread(self, e, g):
+        """A call's arguments in g's parameter order: keywords put in their places, and each one left out given g's
+        default, which must be a literal: Python makes a default once, and the lift has no state between calls."""
+        a = g.node.args
+        names = [x.arg for x in a.args][1:] if g.receiver else [x.arg for x in a.args]
+        names = names[len(names) - len(g.params):]
+        defaults = dict(zip([x.arg for x in a.args][len(a.args) - len(a.defaults):], a.defaults))
+        given = {k.arg: k.value for k in e.keywords}
+        if any(k not in names[len(e.args):] for k in given):
+            raise Refuse("call", f"call outside the lift: a keyword {g.key} does not take where it is given")
+        out = list(e.args)
+        for p in names[len(e.args):]:
+            if p in given:
+                out.append(given[p])
+            elif p in defaults and isinstance(defaults[p], ast.Constant):
+                out.append(defaults[p])
+            else:
+                raise Refuse("call", f"call outside the lift: {g.key} with a default that is not a literal left out")
+        return out
 
     def call_text(self, f, args, env):
         g = self.lifted[f]

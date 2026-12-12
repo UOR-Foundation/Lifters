@@ -67,3 +67,4 @@ with no violation.
 | R3 | the lift drops the `else` clause of a `try` | `proof.rejected` on 1 vector of `parse_level`, the input "high" (`UP-18`) |
 | R3 | the lifted `first` (`model/tries.py`) appends "?" in place of "!" | `proof.rejected`; all 4 of its vector theorems unproved (`UP-18`) |
 | R3 | the lift writes every log level as "info" | `proof.rejected` on the logs of `admit`, `tally` and `lookup` (`UP-19`) |
+| R3 | the lift uses a default in place of a keyword argument the call gives | `proof.rejected` on every vector of `shifted`, `named` and `Box.double` (`UP-20`) |
