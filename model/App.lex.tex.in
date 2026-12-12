@@ -9,6 +9,7 @@
 \importmodule{Classes}
 \importmodule{Instances}
 \importmodule{Floats}
+\importmodule{Dynamic}
 \title{Text application model}
 \begin{semanticmodule}
 definition{

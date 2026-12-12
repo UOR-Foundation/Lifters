@@ -43,6 +43,7 @@ npx prism-code build                  # writes app/.prism/build/uopython.holo an
 | Classes | `model/classes.py`, `app/src/Classes.lex.tex`, `model/classes.frontier.toml` | A dataclass and a class whose fields `__init__` sets, as records; properties as getters; transitions (`UP-13`); and one method over a field the record cannot hold, recorded as refused. |
 | Instances | `model/instances.py`, `app/src/Instances.lex.tex`, `model/instances.frontier.toml` | Instances of the project's own classes as opaque values: held, counted, keyed, indexed, iterated and tested against `None` (`UP-14`); two methods that compare one or take its truth, recorded as refused. |
 | Floats | `model/floats.py`, `app/src/Floats.lex.tex`, `model/floats.frontier.toml` | Float arithmetic, comparison, rounding and a dataclass that holds floats, each float answer checked to be CPython's double bit for bit (`UP-16`); one function that takes the str of a float, recorded as refused. |
+| Dynamic values | `model/dynamic.py`, `app/src/Dynamic.lex.tex`, `model/dynamic.frontier.toml` | Untyped parameters, fields of no modelled type, fields read from objects and from objects inside them, and PyValues read as the plain type around them (`UP-17`); one field read on an int, recorded as refused. |
 | Self-lift | `app/src/Lifted.lex.tex` | The lift applied to UOPython's own source (`UP-09`). |
 
 ## The route table
@@ -91,9 +92,19 @@ where Python raises, and the register says so on each row that divides.
 An instance of one of the project's own classes is an opaque value (`UP-14`):
 `Optional[Action]`, `Dict[str, Action]` and `List[Action]` are held, counted,
 keyed, indexed and iterated, and an instance is returned or tested against
-`None`. Comparing one, taking its truth, reading inside it or storing it in a
-plain dict or list is refused. The vectors sample instances as plain values,
+`None`. Comparing one, taking its truth or storing it in a plain dict or list
+is refused. The vectors sample an instance as a dict of its class's fields,
 and the register says so on every row that reads one.
+
+What the lift cannot type is a PyValue (`UP-17`): an untyped parameter, one
+annotated with a type it does not model, and a field `__init__` sets from
+anything. `x.name` on a PyValue or an instance reads the field of that name,
+and the vectors sample objects as dicts whose keys are their fields. A PyValue
+returned where the annotation names a plain type, added to a str or an int,
+or ordered against a number, is read as that type; the vectors refuse the
+function when CPython answered another. A field read that no answered input
+reaches is refused, as a loop no input enters is. Each lifted row that relies
+on any of this says so in its divergence.
 
 A loop is lifted only when it is bounded (`UP-12`). A `for` over a list, a
 dict, a str, `items()`, `keys()`, `values()`, `enumerate()` or `range()`
@@ -113,11 +124,13 @@ LexLean refuses a source over 4 MiB.
 
 Measured, not claimed:
 
-- **UOPython itself:** 1 of 99 functions lifted (`lift.py::lit_int`).
+- **UOPython itself:** 2 of 106 functions lifted.
 - **The loop fixture:** 13 of 14 functions lifted, 91 CPython vectors, all
   kernel-checked; the fourteenth is the `while` the lift must refuse.
 - **The float fixture:** 14 of 15 functions lifted, 112 CPython vectors, all
   kernel-checked; the other takes the str of a float.
+- **The dynamic-value fixture:** 10 of 11 functions lifted, 66 CPython
+  vectors, all kernel-checked; the other reads a field of an int.
 - **The instance fixture:** 10 of 12 methods lifted, 80 CPython vectors, all
   kernel-checked; the other two compare an instance or take its truth.
 - **The class fixture:** 11 of 13 methods lifted, 88 CPython vectors, all

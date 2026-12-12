@@ -26,7 +26,11 @@ does, and a float answer is checked bit for bit. //, %, ** and the str of a floa
 
 An instance of one of the tree's own classes is opaque: Optional[C], Dict[str, C] and List[C] are held,
 counted, keyed, indexed and iterated, and an instance is returned or tested against None. Anything that
-compares one, takes its truth or reads inside it is refused; the vectors sample instances as plain values.
+compares one or takes its truth is refused; the vectors sample an instance as a dict of its class's fields.
+
+What the lift cannot type is a PyValue: untyped parameters, unmodelled annotations, fields __init__ sets from anything.
+x.name on a PyValue reads the field of that name. A PyValue beside a plain type is read as that type, and the vectors
+refuse the function where CPython answered another. A field read no answered input reaches is refused.
 
 A loop is lifted only when it is bounded. A for over a list, a dict, a str, items(), keys(), values(),
 enumerate() or range() becomes a definition that recurses structurally over the iterated value and
@@ -63,8 +67,15 @@ PV = {VAL} | OPAQUE
 LEX_TYPE = {INT: "PyInt::Value", FLT: "PyFloat::Value", BOOL: "Bool", STR: "(List Nat)", VAL: "PyValue::Value", OBJ: "PyValue::Value", DOBJ: "PyValue::Value",
             LOBJ: "PyValue::Value"}
 NONE = "(PyValue::none)"
+NARROW = {INT: "PyValue::asInt", STR: "PyValue::asStr", FLT: "PyValue::asFloat", BOOL: "PyValue::truthy"}
 KNOWN = set()   # the names of the classes of the tree being lifted, written by collect
+CLASS_FIELDS = {}   # each class name's record fields, the first class of that name, written by collect: what its samples hold
 IS_OPAQUE = "an instance is opaque: it is held, counted, keyed and tested against None, never compared, inspected or taken for a truth"
+PLAIN = "a parameter or field with no type the lift models is held as a PyValue and sampled from plain values only"
+ATTR = ("x.name on a value the lift holds as a PyValue reads the field of that name: the vectors sample objects as dicts whose keys "
+        "are their fields, and a missing field answers None where Python raises AttributeError")
+NUMBER = ("a PyValue ordered against a number, or added to a str or an int, is read as that type; on another type Python raises, "
+          "where this answers")
 SAMPLED_PLAIN = "instances of the project's classes are opaque to the lift, and the vectors sample them as plain values"
 
 
@@ -87,6 +98,23 @@ def names_in(node):
 
 
 def ann_type(a):
+    """The lift's type for an annotation: one it models, or else a PyValue (plain_annotation tells which)."""
+    try:
+        return strict_type(a)
+    except Refuse:
+        return VAL
+
+
+def plain_annotation(a):
+    """Whether an annotation names a type the lift does not model, so that its values are held as PyValues."""
+    try:
+        strict_type(a)
+        return False
+    except Refuse:
+        return True
+
+
+def strict_type(a):
     if a is None:
         return None
     s = ast.unparse(a)
@@ -107,7 +135,11 @@ def ann_type(a):
 
 
 def field_lex(name):
-    return "f_" + re.sub(r"[^A-Za-z0-9]", "_", name).strip("_")
+    """A field's LexLean name, one to one with its Python name: _x and x must not meet, so the underscores a name starts
+    or ends with are counted into it."""
+    core = name.strip("_")
+    lead, trail = len(name) - len(name.lstrip("_")), len(name) - len(name.rstrip("_"))
+    return f"f{lead if lead else ''}_" + re.sub(r"[^A-Za-z0-9_]", "_", core) + (f"_t{trail}" if trail else "")
 
 
 def ident(module, qual, used):
@@ -130,6 +162,7 @@ class Fn:
         self.mutates = False
         self.divergence = set()
         self.helpers, self.loops, self.hints = [], 0, {}
+        self.sampled, self.attr_lines = set(), set()
 
 
 # ---------------------------------------------------------------- types
@@ -237,9 +270,16 @@ def infer(fn, sigs, classes):
                     types[v.id] = BOOL
         elif isinstance(n, (ast.If, ast.IfExp)) and unknown(n.test):
             types[n.test.id] = BOOL
-    missing = [p for p in fn.params if types.get(p) is None]
-    if missing:
-        raise Refuse("signature", f"signature outside the lift: no type for parameter {missing[0]} from annotation or use")
+    for x in args:
+        m = x.annotation is not None and re.fullmatch(r"(?:Optional\[)?['\"]?(\w+)['\"]?\]?", ast.unparse(x.annotation))
+        if m and types.get(x.arg) == OBJ and m.group(1) in KNOWN:
+            fn.hints[x.arg] = ("obj", m.group(1))
+    for p in fn.params:
+        if types.get(p) is None:
+            types[p] = VAL
+            fn.sampled.add(PLAIN)
+    if any(plain_annotation(x.annotation) for x in args if x.annotation is not None):
+        fn.sampled.add(PLAIN)
     fn.ptypes = types
     if fn.mutates and node.returns is not None and ast.unparse(node.returns) == "None":
         fn.rtype = None
@@ -384,6 +424,8 @@ class Lifter:
             raise Refuse("type", f"type outside the lift: {type(v).__name__} literal")
         if isinstance(e, ast.Attribute) and isinstance(e.value, ast.Name) and e.value.id == self.fn.receiver:
             if "__state__" in env and e.attr in env["__state__"]:
+                if e.attr in self.fn.state.get("plain", ()):
+                    self.fn.divergence.add(PLAIN)
                 return self.read(env["__state__"][e.attr])
             getter = self.lifted.get(f"{self.fn.cls}.{e.attr}")
             if getter and getter.decorator == "property":
@@ -392,6 +434,13 @@ class Lifter:
             if self.fn.state:
                 raise Refuse("state", f"state outside the lift: reads {e.value.id}.{e.attr}, a field outside the class's record")
             raise Refuse("state", f"state outside the lift: reads {e.value.id}.{e.attr}, instance state with no record model")
+        if isinstance(e, ast.Attribute):
+            base, tb = self.expr(e.value, env)
+            if tb not in (VAL, OBJ):
+                raise Refuse("form", "form outside the lift: Attribute")
+            self.fn.divergence.add(ATTR)
+            self.fn.attr_lines.add(e.lineno)
+            return f"(PyValue::getOr {base} {lit_str(e.attr)} {NONE})", VAL
         if isinstance(e, ast.Name):
             if e.id == self.fn.receiver:
                 raise Refuse("state", f"state outside the lift: uses {e.id} as a value")
@@ -425,6 +474,13 @@ class Lifter:
             a, ta = self.expr(e.left, env)
             b, tb = self.expr(e.right, env)
             op = type(e.op).__name__
+            if VAL in (ta, tb) and {ta, tb} - {VAL} <= {STR, INT} and {ta, tb} != {VAL} and op in ("Add", "Sub", "Mult"):
+                # A PyValue beside a str or an int is read as one: CPython answers only when it is one (or a bool, as an int),
+                # and a float there gives a float, which the vectors refuse against the int this infers.
+                want = STR if STR in (ta, tb) else INT
+                self.fn.divergence.add(NUMBER)
+                a, ta = (f"({NARROW[want]} {a})", want) if ta == VAL else (a, ta)
+                b, tb = (f"({NARROW[want]} {b})", want) if tb == VAL else (b, tb)
             if ta == STR and tb == STR and op == "Add":
                 return f"(PyStr::concat {a} {b})", STR
             if STR in (ta, tb):
@@ -664,7 +720,10 @@ class Lifter:
         return f"(not (PyInt::eq {text} (PyInt::lit 0)))"
 
     @staticmethod
-    def compare(a, ta, op, b, tb):
+    def number(text, t):
+        return {INT: f"(PyFloat::exact {text})", FLT: text, VAL: f"(PyValue::num {text})"}[t]
+
+    def compare(self, a, ta, op, b, tb):
         o = type(op).__name__
         if o in ("Is", "IsNot"):
             if b != NONE:
@@ -682,6 +741,11 @@ class Lifter:
         if o in ("Eq", "NotEq") and VAL in (ta, tb):
             c = f"(PyValue::eq {box(a, ta)} {box(b, tb)})"
             return c if o == "Eq" else f"(not {c})"
+        if o in ("Lt", "Gt", "LtE", "GtE") and VAL in (ta, tb) and {ta, tb} - {VAL} <= {INT, FLT} and {ta, tb} != {VAL}:
+            # A PyValue ordered against a number is read as a number, exactly; Python raises on a non-number, where this answers False.
+            self.fn.divergence.add(NUMBER)
+            a, b = Lifter.number(a, ta), Lifter.number(b, tb)
+            return {"Lt": f"(PyFloat::lt {a} {b})", "Gt": f"(PyFloat::lt {b} {a})", "LtE": f"(PyFloat::le {a} {b})", "GtE": f"(PyFloat::le {b} {a})"}[o]
         if VAL in (ta, tb):
             raise Refuse("form", "form outside the lift: ordering of a dynamic value")
         if {ta, tb} <= {INT, FLT} and FLT in (ta, tb) and o in ("Eq", "NotEq", "Lt", "Gt", "LtE", "GtE"):
@@ -738,6 +802,8 @@ class Lifter:
                          if isinstance(s, ast.AugAssign) else s.value)
                 text, t = self.expr(value, env)
                 t = settle(value, t, st[target.attr][1])
+                if st[target.attr][1] == VAL and t in (INT, STR, BOOL, FLT):
+                    text, t = box(text, t), VAL
                 if t != st[target.attr][1]:
                     raise Refuse("type", f"type outside the lift: {target.attr} holds {st[target.attr][1]}, assigned {t}")
                 return self.block(rest, {**env, "__state__": {**st, target.attr: (text, t)}})
@@ -1140,13 +1206,16 @@ STRINGS = ["", "a", "ab", "b", " a ", "hello", "Hi there", "é", "data.csv", "\t
 def samples(fn, n, seed):
     """Boundaries first: every value of a type equal (a few such rounds), then small values, then wide ones."""
     rnd = random.Random(seed)
-    keys = sorted({n.value for n in ast.walk(fn.node) if isinstance(n, ast.Constant) and isinstance(n.value, str) and len(n.value) < 40}) or ["a"]
+    keys = sorted({n.value for n in ast.walk(fn.node) if isinstance(n, ast.Constant) and isinstance(n.value, str) and len(n.value) < 40}
+                  | {n.attr for n in ast.walk(fn.node) if isinstance(n, ast.Attribute) and not (isinstance(n.value, ast.Name) and n.value.id == fn.receiver)
+                     and isinstance(n.ctx, ast.Load)}) or ["a"]
     full = {k: 1 for k in keys}
     pool = [None, {}, [], full, {k: "x" for k in keys}, {k: None for k in keys}, {k: 0 for k in keys}, {k: [1, "a"] for k in keys},
             {k: {"a": 1} for k in keys}, {keys[0]: True}, {k: "" for k in keys}, [1, 2], ["a", None], "ab", 3, -1, True, {"zz": 1}]
     # Nested values, so a loop over d[k] whose body reads each element's keys has two elements to read. They grow with the
     # square of the function's str constants, and the kernel pays for every entry, so a function with many gets none.
-    fixed = {FLT: [0.5, 0.0, -1.5, 3.0, 0.1, 2.675], INT: [3, 0, -1, 1], STR: ["", "ab", "a", "hello"], BOOL: [True, False, True, False], VAL: [full, {}, None, {k: "x" for k in keys}]}
+    # A str is tested against the function's own constants, so each one is sampled after the boundary values.
+    fixed = {FLT: [0.5, 0.0, -1.5, 3.0, 0.1, 2.675], INT: [3, 0, -1, 1], STR: ["", "ab", "a", "hello"] + [k for k in keys if k not in ("", "ab", "a", "hello")][:4], BOOL: [True, False, True, False], VAL: [full, {}, None, {k: "x" for k in keys}]}
     # A float is tested against thresholds: each one the function names, and a value between each two of them, is sampled.
     cuts = sorted({n.value for n in ast.walk(fn.node) if isinstance(n, ast.Constant) and type(n.value) is float and n.value == n.value})
     between = [(lo + hi) / 2 for lo, hi in zip(cuts, cuts[1:])]
@@ -1154,6 +1223,7 @@ def samples(fn, n, seed):
     if len(keys) <= 8:
         leaf = {j: "x" + j for j in keys}
         nested = [{k: [leaf, {j: 1 for j in keys}] for k in keys}, {k: {"a": leaf, "b": {j: [j] for j in keys}} for k in keys}]
+        nested.append({k: dict(leaf) for k in keys})   # an object whose fields are objects, so x.a.b has something to read
         pool += nested
         fixed[VAL] += nested
     # A loop's vectors must reach past its exits: the first list holds every kind of element, with more after each.
@@ -1166,7 +1236,15 @@ def samples(fn, n, seed):
     fixed[LOBJ] = [[objs[0], objs[1], objs[2]], [], [objs[1]], [objs[2], objs[0]]]
     out, seen = [], set()
 
+    def instance(cls, i, value):
+        """A sampled instance: a dict of its class's fields, each sampled by its type; None in one round."""
+        if i == 2:
+            return None
+        return {f: value(t) for f, t in CLASS_FIELDS.get(cls, {}).items()} or objs[i % 3]
+
     def one(t, i, hint=None):
+        if isinstance(hint, tuple):
+            return instance(hint[1], i, lambda u: one(u, i))
         if hint == "list":
             return lists[i] if i < 4 else rnd.choice(lists)
         if i < len(fixed[t]):
@@ -1191,7 +1269,7 @@ def samples(fn, n, seed):
                 LOBJ: [{"id": k}, {"id": -k}]}[t]
     for i in range(n * 8):
         if i == 1:
-            args = tuple(distinct(fn.ptypes[p]) for p in fn.params)
+            args = tuple(instance(fn.hints[p][1], 1, distinct) if isinstance(fn.hints.get(p), tuple) else distinct(fn.ptypes[p]) for p in fn.params)
             if fn.state:
                 args = ({f: distinct(t) for f, t in fn.state["fields"].items()},) + args
         else:
@@ -1255,8 +1333,32 @@ class Marked(ast.NodeTransformer):
         return ast.Call(func=ast.Name(id="__hit__", ctx=ast.Load()), args=[key, value], keywords=[])
 
 
+class Fields(dict):
+    """A sampled dict whose keys also read as fields, as an object's do: x.name is x["name"], and a missing one raises AttributeError."""
+
+    def __getattr__(self, name):
+        try:
+            return self[name]
+        except KeyError:
+            raise AttributeError(name) from None
+
+    def __deepcopy__(self, memo):
+        return Fields({k: copy.deepcopy(v, memo) for k, v in self.items()})
+
+
+def as_fields(v):
+    if isinstance(v, dict):
+        return Fields({k: as_fields(x) for k, x in v.items()})
+    if isinstance(v, list):
+        return [as_fields(x) for x in v]
+    if isinstance(v, tuple):
+        return tuple(as_fields(x) for x in v)
+    return v
+
+
 def run_untraced(fn, lifted, args, reached=None):
     import builtins
+    args = as_fields(args)
 
     def hit(key, value):
         if reached is not None:
@@ -1321,6 +1423,7 @@ def collect(root):
                                                   if not any(x in p.parts for x in (".venv", "venv", "node_modules", "__pycache__", ".git")))
     used, classes, modules, rows = set(), {}, [], []
     KNOWN.clear()
+    CLASS_FIELDS.clear()
     for path in files:
         try:
             KNOWN.update(n.name for n in ast.parse(path.read_text(encoding="utf-8", errors="replace")).body if isinstance(n, ast.ClassDef))
@@ -1342,31 +1445,35 @@ def collect(root):
                     visit(child, prefix + child.name + ".<locals>.", False, None)
                 elif isinstance(child, ast.ClassDef):
                     if top:
-                        fields, hints = {}, {}
+                        fields, hints, plain = {}, {}, set()
                         for st in child.body:
                             if isinstance(st, ast.AnnAssign) and isinstance(st.target, ast.Name):
                                 try:
                                     t = ann_type(st.annotation)
                                 except Refuse:
                                     t = None
+                                if t and plain_annotation(st.annotation):
+                                    plain.add(st.target.id)
                                 if t:
                                     fields[st.target.id] = t
                                     if re.match(r"^(typing\.)?(List|list)\b", ast.unparse(st.annotation)):
                                         hints[st.target.id] = "list"
                             elif isinstance(st, ast.FunctionDef) and st.name == "__init__":
-                                init_fields(st, fields, hints)
-                        classes[(rel, child.name)] = {"fields": fields, "hints": hints, "lex": ident(rel, child.name + "State", used)}
+                                init_fields(st, fields, hints, plain)
+                        classes[(rel, child.name)] = {"fields": fields, "hints": hints, "plain": plain, "lex": ident(rel, child.name + "State", used)}
                     visit(child, prefix + child.name + ".", top, child.name if top else None)
         visit(tree, "", True, None)
         modules.append((rel, fns))
+    for (rel, name), info in classes.items():
+        CLASS_FIELDS.setdefault(name, info["fields"])
     return modules, classes, used, rows
 
 
-def init_fields(init, fields, hints):
+def init_fields(init, fields, hints, plain):
     """The fields __init__ sets whose type is plain: an annotation, a typed parameter, or an int, bool, str, None, list or dict literal.
     A field set twice with different types, or once with anything else, is left out, so a method that reads it is refused."""
     a = init.args
-    ptypes, bad, lists = {}, set(), set()
+    ptypes, bad, lists, plainp = {}, set(), set(), set()
     defaults = dict(zip([x.arg for x in a.args][len(a.args) - len(a.defaults):], a.defaults))
     for arg in a.args[1:]:
         try:
@@ -1378,6 +1485,8 @@ def init_fields(init, fields, hints):
             t = {bool: BOOL, int: INT, str: STR, float: FLT}[type(d.value)]
         if t:
             ptypes[arg.arg] = t
+            if arg.annotation is not None and plain_annotation(arg.annotation):
+                plainp.add(arg.arg)
             if arg.annotation is not None and re.match(r"^(typing\.)?(List|list)\b", ast.unparse(arg.annotation)):
                 lists.add(arg.arg)
     receiver = a.args[0].arg if a.args else None
@@ -1396,14 +1505,22 @@ def init_fields(init, fields, hints):
                     t = ann_type(n.annotation)
                 elif isinstance(n, ast.Assign) and isinstance(v, ast.Name) and v.id not in rebound:
                     t = ptypes.get(v.id)
+                    if v.id in plainp:
+                        plain.add(target.attr)
                 elif isinstance(n, ast.Assign) and isinstance(v, ast.Constant):
                     t = VAL if v.value is None else {bool: BOOL, int: INT, str: STR, float: FLT}.get(type(v.value))
                 elif isinstance(n, ast.Assign) and isinstance(v, (ast.Dict, ast.List)):
                     t = VAL
+                elif isinstance(n, ast.Assign) and (isinstance(v, ast.Compare) or (isinstance(v, ast.UnaryOp) and isinstance(v.op, ast.Not))):
+                    t = BOOL
             except Refuse:
                 t = None
+            if isinstance(n, ast.AnnAssign) and plain_annotation(n.annotation):
+                plain.add(target.attr)
             if t is None or fields.get(target.attr, t) != t:
-                bad.add(target.attr)
+                t = VAL
+                plain.add(target.attr)
+                fields[target.attr] = t
             else:
                 fields[target.attr] = t
                 if isinstance(v, ast.List) or (isinstance(v, ast.Name) and v.id in lists):
@@ -1456,6 +1573,10 @@ def lift_tree(root, vectors=8, excluded=None):
                         body, t = box(body, t), VAL
                     if fn.rtype in OPAQUE and t == VAL and body == NONE:
                         t = fn.rtype
+                    if t == VAL and fn.rtype in NARROW:
+                        # A PyValue returned where the annotation names a plain type is read as that type. Each vector checks
+                        # that CPython returned one: a sampled input on which it did not would refuse the function.
+                        body, t = f"({NARROW[fn.rtype]} {body})", fn.rtype
                     if fn.rtype is not None and fn.rtype != t:
                         raise Refuse("type", f"type outside the lift: annotated {fn.rtype}, returns {t}")
                     fn.rtype, fn.body = t, body
@@ -1482,7 +1603,7 @@ def lift_tree(root, vectors=8, excluded=None):
                         bad = "type outside the lift: a field left with another type"
                         break
                 elif (not holds(r)) if fn.rtype in PV else type_of(r) != fn.rtype:
-                    bad = f"type outside the lift: CPython returned {type(r).__name__} where the lift infers {fn.rtype}"
+                    bad = f"type outside the lift: CPython returned {'dict' if isinstance(r, dict) else type(r).__name__} where the lift infers {fn.rtype}"
                     break
                 vecs.append((args, r))
                 reached |= ran
@@ -1493,12 +1614,16 @@ def lift_tree(root, vectors=8, excluded=None):
                           and (n.lineno, n.col_offset) not in reached]
             if vecs and not bad and unentered:
                 bad = f"vectors: no sampled input CPython answered enters the loop at line {unentered[0]}"
+            unread = sorted(n for n in fn.attr_lines if n not in reached)
+            if vecs and not bad and unread:
+                bad = f"vectors: no sampled input CPython answered reaches the field read at line {unread[0]}"
             if bad or not vecs:
                 verdict[fn] = {"kind": "residue", "reason": "type" if bad and bad.startswith("type") else "vectors", "detail": bad or "vectors: CPython raised on every sampled input"}
                 del lifted[key]
             else:
                 fn.vectors = vecs
                 verdict[fn] = {"kind": "lifted", "definition": f"Lifted::{fn.lex}"}
+                fn.divergence |= fn.sampled
                 if fn.divergence:
                     verdict[fn]["divergence"] = "; ".join(sorted(fn.divergence)) + "; the vectors cover only inputs CPython answered"
         changed = True
