@@ -104,6 +104,16 @@ same leftover tape. A dropped log line, a log line with the wrong words, a
 request in the wrong order, or a clock read used in the wrong place each fails
 a vector.
 
+## Measured before building
+
+With every log and print statement removed from the target ANIMA copy, 319
+functions stop being effects, and 9 of them lift (237 to 246). The other 310
+stop on the pure side: `try` first (81), then nested functions (41), other
+expression statements (33), `with` (10). So the boundary is necessary, but
+not enough on its own. `try`/`except` is the next pure feature to build, and
+it multiplies what the boundary unlocks. The same measurement with clock reads
+as well ran out of memory on the machine and is still to be taken.
+
 ## First steps, in order
 
 1. Treat `json.loads`, `json.dumps` and `os.path.join`, `dirname`,
