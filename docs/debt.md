@@ -17,6 +17,15 @@ number is the measure of this debt, and it rises as the lift grows.
 | `src/uopython/register.py` | 52 | Writes `frontier.toml` | A TOML writer in LexLean over PyValue |
 | `app/src/Py*.lex.tex` | 1,374 | The runtime models PyInt, PyStr, PyFloat, PyValue | Not debt: these are LexLean models, written as the source |
 
+## Capabilities, by the shared ledger's names
+
+In the names of the shared capability list (hosts.toml): lift.py needs
+text-parsing (for Python source), io-files and examples-in-model; routes.py
+examples-in-model and io-files; `__main__.py` and register.py io-files;
+blake3.py crypto-hash. Running CPython as the oracle needs a process effect,
+which the list does not yet name. Counted from the ast: 2,330 lines and 1,064
+branches of hand-written Python.
+
 ## What stops the self-lift, first
 
 Measured from `frontier.toml`: nested functions 12, tuple assignment 11,
