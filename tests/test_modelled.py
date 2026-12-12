@@ -66,7 +66,7 @@ class Emit(unittest.TestCase):
             except modelled.Refuse as r:
                 causes[f["name"]] = r.cause
         self.assertEqual(causes, {"half": "float",
-                                  "pair_sum": "struct or union value", "pick": "switch"})
+                                  "pair_sum": "struct or union value"})
 
 
 class Calls(unittest.TestCase):
@@ -363,6 +363,28 @@ class Globals(unittest.TestCase):
         self.assertGreater(rows["add_counter"]["differ"], 0)
 
 
+@unittest.skipUnless(agree.tools(), "UORC_MODELLED does not name the other lane's prelude and evaluator")
+class SwitchAndCopies(unittest.TestCase):
+    """A switch is a chain of tests that falls through; a struct assigned whole is copied byte for byte."""
+
+    def test_they_answer_as_the_compiled_originals_do(self):
+        rows = {r["name"]: r for r in agree.check("tests/c/switch.c", str(ROOT))}
+        for name in ("kind_of", "fall", "in_loop", "negative", "copy_pair", "swap_pairs"):
+            self.assertEqual((rows[name]["agree"], rows[name]["differ"]), (24, 0), name)
+
+    def test_planted_defects_are_seen(self):
+        import re
+
+        def label(text):   # case 1 made case 9
+            return re.sub(r"\(prim equal (v\d+) \(1 : UInt64\) : Bool\)", r"(prim equal \1 (9 : UInt64) : Bool)", text) if "k_kind_of_u0" in text else text
+
+        def shifted(text):  # the second piece of the copy read from 4 bytes in, not 8
+            return re.sub(r"\(kAdd (\w+) \(8 : UInt64\)\)", r"(kAdd \1 (4 : UInt64))", text, count=1) if "k_copy_pair_u0" in text else text
+        for change, name in ((label, "kind_of"), (shifted, "copy_pair")):
+            rows = {r["name"]: r for r in agree.check("tests/c/switch.c", str(ROOT), change=change)}
+            self.assertGreater(rows[name]["differ"], 0, name)
+
+
 @unittest.skipUnless(agree.tools() and os.environ.get("UORC_LEXLEAN"), "UORC_LEXLEAN is not set: lexlean check is not run here")
 class Checked(unittest.TestCase):
     """Each test file's models, in the other lane's module and project, pass lexlean check (run inside WSL on Windows)."""
@@ -372,7 +394,7 @@ class Checked(unittest.TestCase):
         import subprocess
         import tempfile
         lane = pathlib.Path(os.environ["UORC_MODELLED"])
-        for name in ("memory", "calls", "frame", "loops", "exprs", "globals"):
+        for name in ("memory", "calls", "frame", "loops", "exprs", "globals", "switch"):
             with self.subTest(name), tempfile.TemporaryDirectory() as tmp:
                 project = pathlib.Path(tmp) / "project"
                 shutil.copytree(lane / "project", project, ignore=shutil.ignore_patterns(".lexlean", ".lake", "src"))

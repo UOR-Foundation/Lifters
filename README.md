@@ -227,6 +227,13 @@ global with a value the lift works out, or a string literal) is stored before th
 address made up from 0x100000000000, 16-aligned, never the same twice. A record lists each global
 under "globals". In the checker, each writable global is filled with seeded bytes before the call
 and read back after; a call returning an address of placed data is no claim, since the original's
-address is elsewhere. On `tests/c/globals.c`: 7 of 7 emitted, 144 agree, 0 differ, 24 no claim. This is
+address is elsewhere. On `tests/c/globals.c`: 7 of 7 emitted, 144 agree, 0 differ, 24 no claim.
+
+A switch is a chain of tests on its value: each case runs from its label to the end of the body,
+falling through, then what follows the switch; `break` goes there and `continue` to the loop around
+it. GNU case ranges are read; a label inside a nested block is refused. A struct or union assigned
+or initialized whole is copied 8, 4, 2 and 1 bytes at a time, every byte read before any is written.
+A local that a path reaches without passing its declaration is refused, never read as a global. On
+`tests/c/switch.c`: 6 of 6 emitted, 144 agree, 0 differ. This is
 not yet a row of the register of claims in `model/ids.toml`, and no emitted text has been through
 `lexlean check`.

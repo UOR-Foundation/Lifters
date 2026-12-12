@@ -219,7 +219,8 @@ class Function:
         self.result = unit.type(unit.types.result(node["type"]["qualType"])["c_type"])
         self.size, self.boundaries, self.frame = 0, set(), {}
         self.fuel, self.loops, self.owner = "fuel", {}, {}
-        self.named, self.data, self.placed = {}, [], {}   # named: parameter -> (symbol, internal, size, writable); data: (address, bytes)   # loops: definition name -> (parameter text, body)
+        self.named, self.data, self.placed = {}, [], {}
+        self.locals = {n["id"] for n in walk(node) if n.get("kind") in ("VarDecl", "ParmVarDecl")}   # named: parameter -> (symbol, internal, size, writable); data: (address, bytes)   # loops: definition name -> (parameter text, body)
 
     def slot(self, size):
         """A place in the frame, at an address made up as the other lane's Space.stack makes it: 16-aligned, 16 bytes
@@ -244,6 +245,8 @@ class Function:
                     self.write(("memory", lit(address + at + k), T("int", n * 8)), lit(int.from_bytes(piece[k:k + n], "little")), cx)
             return
         if init.get("kind") != "InitListExpr":
+            if t.kind == "rec":
+                return self.copy(("memory", lit(address), t), init, cx)
             if t.kind not in ("int", "ptr"):
                 raise Refuse("struct or union value", "an object copied whole")
             return self.write(("memory", lit(address), t), self.expr(init, cx)[0], cx)
@@ -529,6 +532,8 @@ class Function:
             if ref["id"] in self.frame:
                 return "memory", lit(self.frame[ref["id"]]), t
             if ref["id"] not in cx.env:
+                if ref["id"] in self.locals:
+                    raise Refuse("read of a local before it is set", "a local whose declaration the path did not pass")
                 return "memory", self.global_address(ref, t), t
             return "local", ref["id"], t
         if kind == "StringLiteral":
@@ -591,6 +596,8 @@ class Function:
             return self.effect(e["inner"][0], cx)
         if kind == "BinaryOperator" and e["opcode"] == "=":
             where = self.place(e["inner"][0], cx)
+            if where[2].kind == "rec":
+                return self.copy(where, e["inner"][1], cx)
             term, _ = self.expr(e["inner"][1], cx)
             return self.write(where, term, cx)
         if kind == "CompoundAssignOperator":
@@ -680,6 +687,8 @@ class Function:
             if s["id"] not in self.owner:
                 raise Refuse("switch" if kind == "BreakStmt" else "loop", "a break or continue the lift does not place")
             exit_, again = self.owner[s["id"]]
+            if again is None and kind == "ContinueStmt":
+                raise Refuse("loop", "a continue the lift does not place")
             return self.run(exit_ if kind == "BreakStmt" else again, env, memory)
         if kind == "UorcTest":   # the end of a do-while turn: round again while the condition holds
             c, _ = self.expr(s["cond"], cx)
@@ -688,14 +697,32 @@ class Function:
             name, ids = s["loop"]
             args = "".join(" " + cx.env[i][0] for i in ids)
             return close(f"({name}@@GIVES@@ {cx.memory} callbacks@@IMPORTS@@ {self.fuel}{args})")
-        if kind in ("SwitchStmt", "CaseStmt", "DefaultStmt"):
-            raise Refuse("switch")
+        if kind == "SwitchStmt":
+            return close(self.switch(s, rest, cx))
+        if kind in ("CaseStmt", "DefaultStmt"):
+            raise Refuse("switch", "a case label inside a block of its switch")
         if kind in ("GotoStmt", "LabelStmt", "IndirectGotoStmt"):
             raise Refuse("goto")
         if kind in ("GCCAsmStmt", "MSAsmStmt"):
             raise Refuse("inline assembly")
         self.effect(s, cx)
         return close(self.run(rest, cx.env, cx.memory))
+
+    def copy(self, where, source, cx):
+        """A struct or union assigned whole: its bytes read from the source object, then written, eight at a time."""
+        while source.get("kind") in ("ParenExpr",) or (source.get("kind") == "ImplicitCastExpr" and source.get("castKind") in ("LValueToRValue", "NoOp")):
+            source = source["inner"][0]
+        src = self.place(source, cx)
+        if src[0] != "memory" or where[0] != "memory":
+            raise Refuse("struct or union value", "copied from a value that is not an object in memory")
+        size = self.unit.size(where[2])
+        if size > 1024:
+            raise Refuse("struct or union value", "copied whole, over 1024 bytes")
+        values = []
+        for at, n in pieces(size):   # every byte read before any is written: a copy onto itself stays itself
+            values.append(cx.some(f"(kLoad{n} {cx.memory} {src[1] if at == 0 else cx.let(f'(kAdd {src[1]} {lit(at)})')})"))
+        for (at, n), v in zip(pieces(size), values):
+            self.write(("memory", where[1] if at == 0 else cx.let(f"(kAdd {where[1]} {lit(at)})"), T("int", n * 8)), v, cx)
 
     def place_data(self, key, content):
         """Constant data placed once per function at an address made up for it; stored before the body runs."""
@@ -790,6 +817,42 @@ class Function:
                 self.effect(st, cx)
         return lit(0), t
 
+    def switch(self, s, rest, cx):
+        """A switch as a chain of tests: each case runs from its label to the end of the body (falling through) and
+        then what follows the switch; break goes to what follows. A label inside a nested block is refused."""
+        if s.get("hasVar") or s.get("hasInit") or len(s.get("inner", [])) != 2:
+            raise Refuse("switch", "with a declaration")
+        v, vt = self.expr(s["inner"][0], cx)
+        v = cx.let(v)
+        body = s["inner"][1]
+        items = body.get("inner", []) if body.get("kind") == "CompoundStmt" else [body]
+        flat, labels, default = [], [], None   # flat: the statements in order; labels: (low, high, index)
+        for item in [c for c in items if c.get("kind")]:
+            while item.get("kind") in ("CaseStmt", "DefaultStmt"):
+                if item["kind"] == "DefaultStmt":
+                    default = len(flat)
+                    item = item["inner"][0]
+                    continue
+                parts = [c for c in item["inner"] if c.get("kind")]
+                low = self.literal(parts[0])
+                high = self.literal(parts[1]) if len(parts) == 3 else low   # GNU case low ... high
+                if low is None or high is None:
+                    raise Refuse("switch", "a case whose value is not stated")
+                if (high & vt.mask) < (low & vt.mask):
+                    raise Refuse("switch", "a case range that crosses zero")
+                labels.append((low & vt.mask, high & vt.mask, len(flat)))
+                item = parts[-1]
+            if any(n.get("kind") in ("CaseStmt", "DefaultStmt") for n in walk(item)):
+                raise Refuse("switch", "a case label inside a block of its switch")
+            flat.append(item)
+        mark_breaks(body, self.owner, (rest, None))
+        term = self.run(flat[default:] + rest, cx.env, cx.memory) if default is not None else self.run(rest, cx.env, cx.memory)
+        for low, high, at in reversed(labels):
+            holds = f"(prim equal {v} {lit(low)} : Bool)" if low == high else \
+                f"(prim less_than (kSub {v} {lit(low)}) {lit(high - low + 1)} : Bool)"
+            term = f"(if {holds} then {self.run(flat[at:] + rest, cx.env, cx.memory)} else {term})"
+        return term
+
     def loop(self, s, rest, cx):
         """A loop as its own definition, matching on the fuel first: each turn costs one, and out of fuel is none.
         It takes the memory and every local set where it starts; what follows the loop runs inside it, on the way out."""
@@ -849,17 +912,25 @@ def stores(memory, data, fresh):
     return out, memory
 
 
-def mark(node, owner, target):
-    """Each break and continue of a loop's own body, not of a loop or switch inside it, mapped to where it goes."""
-    for c in node.get("inner", []) if node.get("kind") else []:
-        if not c.get("kind"):
-            continue
-        if c["kind"] in ("BreakStmt", "ContinueStmt"):
-            owner[c["id"]] = target
-        elif c["kind"] not in ("ForStmt", "WhileStmt", "DoStmt", "SwitchStmt"):
-            mark(c, owner, target)
-    if node.get("kind") in ("BreakStmt", "ContinueStmt"):
+def mark(node, owner, target, kinds=("BreakStmt", "ContinueStmt")):
+    """Each break and continue of a loop's own body, not of a loop inside it, mapped to where it goes; inside a switch
+    only continue belongs to the loop."""
+    if node.get("kind") in kinds:
         owner[node["id"]] = target
+    for c in node.get("inner", []) if node.get("kind") else []:
+        if not c.get("kind") or c["kind"] in ("ForStmt", "WhileStmt", "DoStmt"):
+            continue
+        mark(c, owner, target, ("ContinueStmt",) if c["kind"] == "SwitchStmt" else kinds)
+
+
+def mark_breaks(node, owner, target):
+    """Each break of a switch's own body, not of a loop or switch inside it: it goes to what follows the switch."""
+    for c in node.get("inner", []) if node.get("kind") else []:
+        if not c.get("kind") or c["kind"] in ("ForStmt", "WhileStmt", "DoStmt", "SwitchStmt"):
+            continue
+        if c["kind"] == "BreakStmt":
+            owner[c["id"]] = target
+        mark_breaks(c, owner, target)
 
 
 def returns(stmts):
