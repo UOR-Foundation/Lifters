@@ -198,6 +198,9 @@ callee's arguments, the bytes it wrote into the arenas and its result; the model
 from those records, as the other lane's driver answers them.
 
 On `tests/c/memory.c`: 14 of 14 functions emitted; 325 calls agree, 0 differ, 11 no claim. On `tests/c/calls.c`: 6 of 6 emitted, 144 calls agree, 0 differ; swapped arguments, a stale
-memory after a call and a trapped callee taken as returning are each seen as differ. This is
+memory after a call and a trapped callee taken as returning are each seen as differ.
+On `tests/c/frame.c`: 9 of 9 emitted, 177 calls agree, 0 differ, 39 no claim. A function that keeps a
+frame and calls is not checked here: a callee may write into the frame, which the recorder does not
+see, so its calls are no claim. This is
 not yet a row of the register of claims in `model/ids.toml`, and no emitted text has been through
 `lexlean check`.
