@@ -34,9 +34,11 @@ def lift_to(source, out, module="Lifted", frontier=None):
     return rows, theorems
 
 
-def parts(fns, module, limit=3_000_000):
-    """The lifted functions as modules LexLean will read: it refuses a source over 4 MiB, so a large lift is cut between
-    source files, which never call each other. The first part keeps the module's name; the rest are numbered from 2."""
+def parts(fns, module, limit=500_000):
+    """The lifted functions as modules LexLean will read, cut between source files, which never call each other. LexLean
+    refuses a source over 4 MiB, and the kernel's time and memory grow faster than a module's size: the 173-function ANIMA
+    lift took 45 minutes as three modules of about 2.5 MB and 5 as nineteen of about 500 KB. The first part keeps the
+    module's name; the rest are numbered from 2."""
     out, size = [[]], 0
     by_file = {}
     for fn in fns:

@@ -59,3 +59,4 @@ with no violation.
 | R3 | the lifted `above` (`model/floats.py`) tests `>` in place of `>=` | `proof.rejected` on 6 of 8 vectors (`UP-16`) |
 | R3 | the lifted `tidy` rounds to three places in place of two | `proof.rejected` on 1 of 8 vectors (`UP-16`) |
 | R3 | the lifted `blend` weighs both terms by the same weight | `proof.rejected` on 6 of 8 vectors (`UP-16`) |
+| R3 | the lifted `ColumnProfile.uniqueness_ratio` (ANIMA, the target copy) divides by the total count in place of the non-null count | `proof.rejected` on 3 of its 8 CPython vectors; the other 5 sample no nulls |

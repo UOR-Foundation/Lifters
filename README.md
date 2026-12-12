@@ -122,14 +122,20 @@ Measured, not claimed:
   kernel-checked; the other two compare an instance or take its truth.
 - **The class fixture:** 11 of 13 methods lifted, 88 CPython vectors, all
   kernel-checked; the other two touch a field the record cannot hold.
-- **ANIMA, the target (3,576 functions, Flask):** 128 lifted, kernel-checked
-  against CPython on 962 sampled inputs; the check takes 45 minutes. 2,037
-  are residue, 409 foreign (pandas 203, numpy 128) and 1,002 effect (clock
-  364, log 329). A planted swap of the two arguments in
-  `CategoricalMapper._key` was refused on 4 of its 8 vectors. What stops the
-  residue, first: nested functions, mostly route handlers (440), fields a
-  record cannot hold (201), untyped parameters (150), float (134), reading
-  inside an instance (119), methods of self that are not lifted (112).
+- **ANIMA, the target (3,576 functions, Flask):** 173 lifted (128 before
+  floats), kernel-checked against CPython on 1,322 sampled inputs, as 19
+  modules checked one at a time in about 5 minutes. 1,992 are residue, 409
+  foreign (pandas 203, numpy 128) and 1,002 effect (clock 364, log 329).
+  Planted defects: a swap of the two arguments in `CategoricalMapper._key`
+  was refused on 4 of its 8 vectors, and a float ratio over the total count
+  in place of the non-null count, in `ColumnProfile.uniqueness_ratio`, on 3
+  of 8. What stops the residue, first: nested functions, mostly route
+  handlers (440), fields a record cannot hold (170), untyped parameters
+  (150), reading inside an instance (130), methods of self that are not
+  lifted (123).
+- **pandas and numpy stay foreign.** The 331 functions that use them are
+  35,777 lines over 1,690 distinct attribute names: they would be rewritten,
+  not lifted.
 - **An older ANIMA copy (2,558 functions, FastAPI):** 117 lifted,
   kernel-checked against CPython on 881 sampled inputs. A planted read of the
   wrong field in `UnstructuredDataProcessor.get_result` was refused on 1 of
