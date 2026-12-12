@@ -23,6 +23,7 @@ TRAPPED = "(ctor Option.some [Ran] (ctor Ran.trapped))"
 IMPORTS = "(Map UInt64 (Fn ((Map UInt64 UInt8)) (Fn (UInt64) (Fn (UInt64) (Fn (UInt64) (Fn (UInt64) (Fn (UInt64) (Fn (UInt64) (Option Ran)))))))))"
 STACK_BASE, STACK_LIMIT = 0x200000000000, 4096   # the other lane's: frames at addresses made up per unit, never the same twice
 FRAMED = {}       # definition name -> True when it keeps objects in a frame: a callee could write there unseen by a recording
+LOOPS = {}        # definition name -> how many loop definitions it carries
 BOUNDARIES = {}   # definition name -> [(symbol, argument count, variadic)]: the calls it makes, each answered by the imports map
 
 
@@ -204,6 +205,7 @@ class Function:
         self.body = next(n for n in node["inner"] if n.get("kind") == "CompoundStmt")
         self.result = unit.type(unit.types.result(node["type"]["qualType"])["c_type"])
         self.size, self.boundaries, self.frame = 0, set(), {}
+        self.fuel, self.loops, self.owner = "fuel", {}, {}   # loops: definition name -> (parameter text, body)
 
     def slot(self, size):
         """A place in the frame, at an address made up as the other lane's Space.stack makes it: 16-aligned, 16 bytes
@@ -612,6 +614,9 @@ class Function:
                     continue
                 cx.env = {**cx.env, d["id"]: ((cx.let(self.expr(init, cx)[0]) if init else None), t)}
             return close(self.run(rest, cx.env, cx.memory))
+        if kind == "UorcIf":
+            c, _ = self.expr(s["cond"], cx)
+            return close(f"(if {self.zero(c)} then {self.run(s['no'], cx.env, cx.memory)} else {self.run(s['yes'], cx.env, cx.memory)})")
         if kind == "IfStmt":
             if s.get("hasVar") or s.get("hasInit"):
                 raise Refuse("node: IfStmt", "with a declaration")
@@ -622,8 +627,32 @@ class Function:
             a = self.run(yes + ([] if returns(yes) else rest), cx.env, cx.memory)
             b = self.run(no + ([] if returns(no) else rest), cx.env, cx.memory)
             return close(f"(if {self.zero(c)} then {b} else {a})")
-        if kind in ("ForStmt", "WhileStmt", "DoStmt", "BreakStmt", "ContinueStmt"):
-            raise Refuse("loop")
+        if kind == "ForStmt":
+            init, var, cond, step, body = (s.get("inner", []) + [{}] * 5)[:5]
+            if var.get("kind"):
+                raise Refuse("loop", "a for whose condition declares a variable")
+            loop = {"kind": "UorcLoop", "cond": cond if cond.get("kind") else None, "step": step if step.get("kind") else None, "body": body, "do": False}
+            return self.run(([init] if init.get("kind") else []) + [loop] + rest, env, memory)
+        if kind == "WhileStmt":
+            if len(s.get("inner", [])) != 2:
+                raise Refuse("loop", "a while whose condition declares a variable")
+            return self.run([{"kind": "UorcLoop", "cond": s["inner"][0], "step": None, "body": s["inner"][1], "do": False}] + rest, env, memory)
+        if kind == "DoStmt":
+            return self.run([{"kind": "UorcLoop", "cond": s["inner"][1], "step": None, "body": s["inner"][0], "do": True}] + rest, env, memory)
+        if kind == "UorcLoop":
+            return close(self.loop(s, rest, cx))
+        if kind in ("BreakStmt", "ContinueStmt"):
+            if s["id"] not in self.owner:
+                raise Refuse("switch" if kind == "BreakStmt" else "loop", "a break or continue the lift does not place")
+            exit_, again = self.owner[s["id"]]
+            return self.run(exit_ if kind == "BreakStmt" else again, env, memory)
+        if kind == "UorcTest":   # the end of a do-while turn: round again while the condition holds
+            c, _ = self.expr(s["cond"], cx)
+            return close(f"(if {self.zero(c)} then {self.run(s['exit'], cx.env, cx.memory)} else {self.run([s['back']], cx.env, cx.memory)})")
+        if kind == "UorcBack":   # round the loop again: one unit of fuel spent
+            name, ids = s["loop"]
+            args = "".join(" " + cx.env[i][0] for i in ids)
+            return close(f"({name} {cx.memory} callbacks@@IMPORTS@@ {self.fuel}{args})")
         if kind in ("SwitchStmt", "CaseStmt", "DefaultStmt"):
             raise Refuse("switch")
         if kind in ("GotoStmt", "LabelStmt", "IndirectGotoStmt"):
@@ -633,13 +662,49 @@ class Function:
         self.effect(s, cx)
         return close(self.run(rest, cx.env, cx.memory))
 
+    def loop(self, s, rest, cx):
+        """A loop as its own definition, matching on the fuel first: each turn costs one, and out of fuel is none.
+        It takes the memory and every local set where it starts; what follows the loop runs inside it, on the way out."""
+        name = f"@@NAME@@_l{len(self.loops)}"
+        self.loops[name] = None
+        ids = [i for i, (term, _) in cx.env.items() if term is not None]
+        inner = {i: ((self.fresh("x") if i in ids else None), t) for i, (_, t) in cx.env.items()}
+        back = {"kind": "UorcBack", "loop": (name, ids)}
+        again = ([s["step"]] if s["step"] else []) + [back]
+        if s["do"]:
+            again = [{"kind": "UorcTest", "cond": s["cond"], "exit": rest, "back": back}]
+        mark(s["body"], self.owner, (rest, again))
+        if s["do"] or s["cond"] is None:
+            head = [s["body"]] + again
+        else:
+            head = [{"kind": "UorcIf", "cond": s["cond"], "yes": [s["body"]] + again, "no": rest}]
+        saved, self.fuel = self.fuel, "rest"
+        body = self.run(head, inner, "memory")
+        self.fuel = saved
+        self.loops[name] = ("".join(f", {inner[i][0]} : UInt64" for i in ids), f"(match fuel | Nat.zero => {NONE} | Nat.succ rest => {body})")
+        args = "".join(" " + cx.env[i][0] for i in ids)
+        return f"({name} {cx.memory} callbacks@@IMPORTS@@ {self.fuel}{args})"
+
+
+def mark(node, owner, target):
+    """Each break and continue of a loop's own body, not of a loop or switch inside it, mapped to where it goes."""
+    for c in node.get("inner", []) if node.get("kind") else []:
+        if not c.get("kind"):
+            continue
+        if c["kind"] in ("BreakStmt", "ContinueStmt"):
+            owner[c["id"]] = target
+        elif c["kind"] not in ("ForStmt", "WhileStmt", "DoStmt", "SwitchStmt"):
+            mark(c, owner, target)
+    if node.get("kind") in ("BreakStmt", "ContinueStmt"):
+        owner[node["id"]] = target
+
 
 def returns(stmts):
     """True when every path of stmts returns."""
     if not stmts:
         return False
     last = stmts[-1]
-    if last["kind"] == "ReturnStmt":
+    if last["kind"] in ("ReturnStmt", "BreakStmt", "ContinueStmt", "UorcBack", "UorcTest"):
         return True
     if last["kind"] == "CompoundStmt":
         return returns(last.get("inner", []))
@@ -691,10 +756,56 @@ def emit(unit, node, index=0):
     callbacks = "(Map UInt64 (Fn (UInt64) (Fn (UInt64) (Fn (UInt64) (Fn (UInt64) (Fn (UInt64) (Fn (UInt64) UInt64)))))))"
     BOUNDARIES[name] = sorted(fn.boundaries)
     FRAMED[name] = bool(fn.frame)
+    LOOPS[name] = len(fn.loops)
     imports = f", imports : {IMPORTS}" if fn.boundaries else ""
-    text = (f"definition{{\n  name: {name},\n  parameters: [memory : (Map UInt64 UInt8), callbacks : {callbacks}{imports}, fuel : Nat{registers}],\n"
-            f"  result: (Option Ran),\n  body: {body},\n  axioms: [Quot.sound, propext]\n}}\n")
+    head = f"memory : (Map UInt64 UInt8), callbacks : {callbacks}{imports}, fuel : Nat"
+    text = ""
+    for group in groups({n: b for n, (_, b) in fn.loops.items()}):   # callees first; a cycle is one mutual group
+        for n in group:
+            loose = len(group) == 1 and not re.search(re.escape(n) + r" ", fn.loops[n][1])
+            text += (f"definition{{\n  name: {n},\n  parameters: [{head}{fn.loops[n][0]}],\n  result: (Option Ran),\n  body: {fn.loops[n][1]},\n"
+                     f"  axioms: [Quot.sound, propext]" + ("" if loose else ",\n  recursive_argument: fuel")
+                     + (f",\n  mutual: {name}_g{groups.count}" if len(group) > 1 else "") + "\n}\n")
+        groups.count += 1
+    text += (f"definition{{\n  name: {name},\n  parameters: [{head}{registers}],\n"
+             f"  result: (Option Ran),\n  body: {body},\n  axioms: [Quot.sound, propext]\n}}\n")
+    text = text.replace("@@NAME@@", name).replace("@@IMPORTS@@", " imports" if fn.boundaries else "")
     return name, text, [fn.result.bits] + [cx.env[p["id"]][1].bits for p in fn.parms]
+
+
+def groups(bodies):
+    """The loop definitions in groups that call each other round a cycle, each group after those it calls."""
+    names = list(bodies)
+    calls = {n: [m for m in names if re.search(re.escape(m) + r" ", bodies[n])] for n in names}
+    index, low, stack, on, out = {}, {}, [], set(), []
+
+    def visit(n):
+        index[n] = low[n] = len(index)
+        stack.append(n)
+        on.add(n)
+        for m in calls[n]:
+            if m not in index:
+                visit(m)
+                low[n] = min(low[n], low[m])
+            elif m in on:
+                low[n] = min(low[n], index[m])
+        if low[n] == index[n]:
+            group = []
+            while True:
+                m = stack.pop()
+                on.discard(m)
+                group.append(m)
+                if m == n:
+                    break
+            out.append(sorted(group, key=names.index))
+    for n in names:
+        if n not in index:
+            visit(n)
+    groups.count = 0
+    return out
+
+
+groups.count = 0
 
 
 def record(unit, node, name, text, widths, index=0):
@@ -703,7 +814,7 @@ def record(unit, node, name, text, widths, index=0):
     return {"symbol": node["name"], "name": name, "unit": index, "arguments": len(parms),
             "pointers": [at for at, p in enumerate(parms) if unit.type(p["type"]).kind == "ptr"],
             "returns": widths[0], "widths": widths[1:], "internal": node.get("storageClass") == "static",
-            "indirect": False, "helpers": sorted(set(re.findall(r"\((k[A-Z]\w*) ", text))), "blocks": 1, "loops": 0,
+            "indirect": False, "helpers": sorted(set(re.findall(r"\((k[A-Z]\w*) ", text))), "blocks": 1, "loops": LOOPS.get(name, 0),
             "notes": [], "calls": [], "boundaries": [list(b) for b in BOUNDARIES.get(name, [])], "imports": bool(BOUNDARIES.get(name)),
             "templates": [], "emitter": "uorc"}
 

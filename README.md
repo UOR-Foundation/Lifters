@@ -206,6 +206,13 @@ model's call is matched by those bytes at its own argument and given those write
 lane's driver does. The span runs from the pointer to the end of the local object the call site took
 it from, so an array passed as a pointer and a byte pointer into a local are covered; where the call
 site names no local, it is one object of the pointed-at type, and a byte or void pointer then claims
-nothing. A span holding a byte the model never wrote is no claim. This is
+nothing. A span holding a byte the model never wrote is no claim.
+
+A loop is its own definition, as the other lane writes one: it takes the memory and each local set
+where the loop starts, matches on the fuel first (one unit a turn; out of fuel is no claim), and
+runs what follows the loop on the way out. `break` and `continue` go there or round again. Loops
+that call each other, as nested loops do, are one mutual group. On `tests/c/loops.c`: 10 of 10
+emitted, 240 calls agree, 0 differ, 0 no claim; lexlean check accepts the text. A local never set
+before a loop and read after it is refused. This is
 not yet a row of the register of claims in `model/ids.toml`, and no emitted text has been through
 `lexlean check`.

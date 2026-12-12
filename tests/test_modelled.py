@@ -65,7 +65,7 @@ class Emit(unittest.TestCase):
                 modelled.emit(unit, f)
             except modelled.Refuse as r:
                 causes[f["name"]] = r.cause
-        self.assertEqual(causes, {"sum_to": "loop", "count_call": "global variable", "half": "float",
+        self.assertEqual(causes, {"count_call": "global variable", "half": "float",
                                   "pair_sum": "struct or union value", "pick": "switch"})
 
 
@@ -246,6 +246,64 @@ if __name__ == "__main__":
     unittest.main()
 
 
+class Loops(unittest.TestCase):
+    """A loop is its own definition that matches on the fuel first; nested loops call each other, as one mutual group."""
+
+    def setUp(self):
+        self.unit, self.nodes = modelled.load("clang", list(lift.DIALECT), "tests/c/loops.c", str(ROOT))
+
+    def text(self, name):
+        return modelled.emit(self.unit, next(n for n in self.nodes if n["name"] == name))[1]
+
+    def test_every_loop_is_emitted(self):
+        self.assertEqual(len(self.nodes), 10)
+        for n in self.nodes:
+            modelled.emit(self.unit, n)
+
+    def test_a_loop_spends_fuel_and_out_of_fuel_is_no_claim(self):
+        text = self.text("sum_to")
+        self.assertIn("name: k_sum_to_u0_l0,", text)
+        self.assertIn("(match fuel | Nat.zero => (ctor Option.none [Ran]) | Nat.succ rest => ", text)
+        self.assertIn("recursive_argument: fuel", text)
+        self.assertRegex(text, r"\(k_sum_to_u0_l0 memory callbacks rest ")
+        self.assertLess(text.index("name: k_sum_to_u0_l0,"), text.index("name: k_sum_to_u0,"))   # defined before its use
+
+    def test_nested_loops_are_one_mutual_group(self):
+        text = self.text("table")
+        self.assertEqual(text.count("mutual: k_table_u0_g0"), 2)
+        self.assertNotIn("mutual", self.text("two_loops"))   # one after the other: no cycle between them
+
+    def test_a_local_never_set_before_the_loop_and_read_after_it_is_refused(self):
+        unit, nodes = modelled.load("clang", list(lift.DIALECT), "tests/c/loops_refused.c", str(ROOT))
+        if True:
+            with self.assertRaises(modelled.Refuse) as caught:
+                modelled.emit(unit, nodes[0])
+            self.assertEqual(caught.exception.cause, "read of a local before it is set")
+
+
+@unittest.skipUnless(agree.tools(), "UORC_MODELLED does not name the other lane's prelude and evaluator")
+class LoopsAgree(unittest.TestCase):
+    def test_loops_answer_as_the_compiled_originals_do(self):
+        rows = agree.check("tests/c/loops.c", str(ROOT))
+        self.assertEqual([r["verdict"] for r in rows], ["emitted"] * 10)
+        self.assertEqual(sum(r["differ"] for r in rows), 0)
+        for r in rows:
+            self.assertEqual(r["agree"], 24, r["name"])
+
+    def test_planted_defects_in_loops_are_seen(self):
+        import re
+
+        def step(text):     # the for's i++ made i += 2
+            return re.sub(r"\(kAdd (x\d+) \(1 : UInt64\)\)", r"(kAdd \1 (2 : UInt64))", text) if "k_sum_to_u0_l0" in text else text
+
+        def swapped(text):  # the way round the inner loop hands i and j over the other way
+            return re.sub(r"\(k_table_u0_l1 (\w+) callbacks rest (\w+) (\w+) (\w+) (\w+)\)", r"(k_table_u0_l1 \1 callbacks rest \2 \3 \5 \4)", text) \
+                if "k_table_u0_l1" in text else text
+        for change, name in ((step, "sum_to"), (swapped, "table")):
+            rows = {r["name"]: r for r in agree.check("tests/c/loops.c", str(ROOT), change=change)}
+            self.assertGreater(rows[name]["differ"], 0, name)
+
+
 @unittest.skipUnless(agree.tools() and os.environ.get("UORC_LEXLEAN"), "UORC_LEXLEAN is not set: lexlean check is not run here")
 class Checked(unittest.TestCase):
     """Each test file's models, in the other lane's module and project, pass lexlean check (run inside WSL on Windows)."""
@@ -255,7 +313,7 @@ class Checked(unittest.TestCase):
         import subprocess
         import tempfile
         lane = pathlib.Path(os.environ["UORC_MODELLED"])
-        for name in ("memory", "calls", "frame"):
+        for name in ("memory", "calls", "frame", "loops"):
             with self.subTest(name), tempfile.TemporaryDirectory() as tmp:
                 project = pathlib.Path(tmp) / "project"
                 shutil.copytree(lane / "project", project, ignore=shutil.ignore_patterns(".lexlean", ".lake", "src"))
