@@ -45,13 +45,16 @@ class Imp:
 
     def __init__(self, word):
         _, self.sym, self.kind, args, writes, ret = word.split(":")
-        self.word, self.args, self.ret = word, [int(a, 16) for a in args.split(",")], int(ret, 16)
+        # an argument is its value, or *HEX: a pointer into memory no window holds, matched by the bytes behind it
+        self.word, self.ret = word, int(ret, 16)
+        self.args = [bytes.fromhex(a[1:]) if a.startswith("*") else int(a, 16) for a in args.split(",")]
         self.outside = writes == "outside"
-        self.writes = []
+        self.writes = []   # (("w", window) or ("a", argument), offset, bytes)
         for part in ([] if self.outside or not writes else writes.split(",")):
             place, data = part.split("=")
             w, offset = place.split("+")
-            self.writes.append((int(w), int(offset, 16), bytes.fromhex(data)))
+            where = ("a", int(w[1:])) if w.startswith("a") else ("w", int(w))
+            self.writes.append((where, int(offset, 16), bytes.fromhex(data)))
 
 
 def imports_for(records, registers, boundaries):
@@ -60,12 +63,17 @@ def imports_for(records, registers, boundaries):
     out = {}
     for sym, count, _ in boundaries:
         def answer(memory, args, sym=sym, count=count):
+            def same(want, got):
+                if isinstance(want, bytes):   # matched by the bytes at the model's own argument, never by its value
+                    return all(memory.get(got + i) == b for i, b in enumerate(want))
+                return want == got
             for r in records:
-                if r.sym == sym and all(r.args[k] == args[k] for k in range(count)):
+                if r.sym == sym and all(same(r.args[k], args[k]) for k in range(count)):
                     after = dict(memory)
-                    for w, offset, data in r.writes:
+                    for (kind, w), offset, data in r.writes:
+                        start = (registers[w] if kind == "w" else args[w]) + offset
                         for i, b in enumerate(data):
-                            after[registers[w] + offset + i] = b
+                            after[start + i] = b
                     return ("Option.some", ("Ran.returned", after, r.ret))
             return ("Option.some", ("Ran.trapped",))
         out[modelled.import_id(sym)] = lambda m, answer=answer: lambda a: lambda b: lambda c: lambda d: lambda e: lambda f: answer(m, [a, b, c, d, e, f])
@@ -108,18 +116,40 @@ def recorders(unit, functions, emitted, source):
         rt = unit.type(result["c_type"])
         formals = ", ".join(f"{p['type']['qualType']} a{i}" for i, p in enumerate(parms)) or "void"
         actuals = ", ".join(f"a{i}" for i in range(len(parms)))
-        shown = ",".join("%llx" for _ in range(6))
-        values = ", ".join(f"(unsigned long long)({lift.UNSIGNED[unit.type(p['type']).bits]})a{i}" for i, p in enumerate(parms))
-        values = ", ".join(filter(None, [values] + ["0ULL"] * (6 - len(parms))))
         keep = "" if rt.kind == "void" else f"{result['c_type']} r = "
         back = "0ULL" if rt.kind == "void" else f"(unsigned long long)({lift.UNSIGNED[rt.bits]})r"
+        before, shown, after = [], [], []
+        for i, p in enumerate(parms):
+            t = unit.type(p["type"])
+            sep = "" if i == 0 else ","
+            if t.kind != "ptr":
+                shown.append(f'printf("{sep}%llx", (unsigned long long)({lift.UNSIGNED[t.bits]})a{i});')
+                continue
+            try:   # the bytes a callee is taken to read and write behind a pointer: one object of the type it points at
+                size = unit.size(unit.type(t.to)) if t.to else None
+            except modelled.Refuse:
+                size = None
+            if size and t.to.split()[-1] in ("void", "char"):
+                size = None   # a byte pointer may reach any length: no size is claimed
+            before.append(f"const unsigned char *p{i} = (const unsigned char *)a{i}; int f{i} = a{i} && !uorc_in_arena(p{i});"
+                          + (f" unsigned char b{i}[{size}]; if (f{i}) for (int k = 0; k < {size}; k++) b{i}[k] = p{i}[k];" if size else ""))
+            shown.append(f'if (f{i}) {{ printf("{sep}*"); ' + (f"for (int k = 0; k < {size}; k++) printf(\"%02x\", b{i}[k]); }}" if size else 'uorc_lost = 1; }')
+                         + f' else printf("{sep}%llx", (unsigned long long)(unsigned long)a{i});')
+            if size:
+                after.append(f"if (f{i}) uorc_ptr_writes({i}, b{i}, p{i}, {size});")
+        shown += [f'printf(",0");' for _ in range(6 - len(parms))]
         parts.append(f"""static {result['c_type']} uorc_rec_{name}({formals})
 {{
 	unsigned char was[{SLOTS * ARENA}];
 	for (int i = 0; i < {SLOTS * ARENA}; i++) was[i] = uorc_arena[0][i];
+	{' '.join(before)}
 	{keep}{name}({actuals});
-	printf("imp:{name}:real:{shown}:", {values});
-	uorc_writes(was);
+	uorc_lost = 0;
+	printf("imp:{name}:real:");
+	{' '.join(shown)}
+	printf(":");
+	if (uorc_lost) printf("outside");
+	else {{ uorc_sep = 0; uorc_writes(was); {' '.join(after)} }}
 	printf(":%llx ", {back});
 	return{'' if rt.kind == 'void' else ' r'};
 }}
@@ -178,16 +208,29 @@ void _exit(int);
 static unsigned char uorc_arena[{SLOTS}][{ARENA}] __attribute__((aligned(16)));
 static unsigned long long uorc_r;
 static int uorc_slot_reg[{SLOTS}] = {{{", ".join(["-1"] * SLOTS)}}};
+static int uorc_sep, uorc_lost;
+static int uorc_in_arena(const unsigned char *p)
+{{
+	return p >= uorc_arena[0] && p < uorc_arena[0] + {SLOTS * ARENA};
+}}
 static void uorc_writes(const unsigned char *was)
 {{
-	int first = 1;
 	for (int i = 0; i < {SLOTS * ARENA}; ) {{
 		if (uorc_arena[0][i] == was[i]) {{ i++; continue; }}
 		int slot = i / {ARENA};
-		if (uorc_slot_reg[slot] < 0) {{ printf("%soutside", first ? "" : ","); return; }}
-		printf("%s%d+%x=", first ? "" : ",", uorc_slot_reg[slot], i % {ARENA});
-		first = 0;
+		if (uorc_slot_reg[slot] < 0) {{ printf("%soutside", uorc_sep ? "," : ""); uorc_sep = 1; return; }}
+		printf("%s%d+%x=", uorc_sep ? "," : "", uorc_slot_reg[slot], i % {ARENA});
+		uorc_sep = 1;
 		while (i < (slot + 1) * {ARENA} && uorc_arena[0][i] != was[i]) printf("%02x", uorc_arena[0][i++]);
+	}}
+}}
+static void uorc_ptr_writes(int k, const unsigned char *was, const unsigned char *now, int n)
+{{
+	for (int i = 0; i < n; ) {{
+		if (now[i] == was[i]) {{ i++; continue; }}
+		printf("%sa%d+%x=", uorc_sep ? "," : "", k, i);
+		uorc_sep = 1;
+		while (i < n && now[i] != was[i]) printf("%02x", now[i++]);
 	}}
 }}
 static void uorc_fill(unsigned seed)
@@ -307,9 +350,6 @@ def check(source_path, cwd, vectors=24, change=None, calls=None):
             slot += value is None
         before = fill(seed)
         signal = None if isinstance(answer, tuple) else answer
-        if records and modelled.FRAMED.get(name):
-            for r in records:   # a callee may have written into the frame, which the recorder does not see: no claim
-                r.outside, r.word = True, ":".join(r.word.split(":")[:4] + ["outside", r.word.split(":")[5]])
         row[judge(machine, name, registers, base, before, result, after, signal, records).replace(" ", "_")] += 1
         lines.setdefault(node["name"], []).append(calls_line(registers, [v is None for _, v in args], base, before, result, after, answer, records))
     if calls:

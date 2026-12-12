@@ -197,7 +197,19 @@ class Agree(unittest.TestCase):
         for name in ("pick3", "swap_sum", "via_pointer", "zeroed", "bump_parameter", "pair_first"):
             self.assertEqual(rows[name]["agree"], 24, name)
         self.assertGreater(rows["half_set"]["no_claim"], 0)    # a[1] read before it is set
-        self.assertEqual(rows["twice"]["no_claim"], 24)       # a callee given the frame's address: not checked here
+        self.assertEqual(rows["twice"]["agree"], 24)          # a callee given the frame's address: matched by the bytes behind it
+
+    def test_a_callee_writing_into_the_frame_is_recorded_and_replayed(self):
+        import re
+        rows = {r["name"]: r for r in agree.check("tests/c/frame.c", str(ROOT))}
+        self.assertEqual((rows["twice"]["agree"], rows["twice"]["differ"]), (24, 0))
+
+        def elsewhere(text):   # the frame's address handed to the callee raised by 4: the bytes behind it no longer match
+            return re.sub(r"(kImport imports \(\d+ : UInt64\) \w+ )\((\d+) : UInt64\)", lambda m: f"{m.group(1)}({int(m.group(2)) + 4} : UInt64)", text) \
+                if "k_twice_u0" in text else text
+        rows = {r["name"]: r for r in agree.check("tests/c/frame.c", str(ROOT), change=elsewhere)}
+        self.assertEqual(rows["twice"]["agree"], 0)
+        self.assertGreater(rows["twice"]["differ"] + rows["twice"]["no_claim"], 0)
 
     def test_planted_defects_in_frames_are_seen(self):
         import re
