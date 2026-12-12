@@ -304,6 +304,29 @@ class LoopsAgree(unittest.TestCase):
             self.assertGreater(rows[name]["differ"], 0, name)
 
 
+@unittest.skipUnless(agree.tools(), "UORC_MODELLED does not name the other lane's prelude and evaluator")
+class Expressions(unittest.TestCase):
+    """Statement expressions, __builtin_expect, the comma, and assignments and increments used as values."""
+
+    def test_they_answer_as_the_compiled_originals_do(self):
+        rows = {r["name"]: r for r in agree.check("tests/c/exprs.c", str(ROOT))}
+        self.assertEqual(sum(r["differ"] for r in rows.values()), 0)
+        for name in ("smaller", "guarded", "with_store", "comma", "chained", "bump", "count_down", "add_through"):
+            self.assertEqual(rows[name]["agree"], 24, name)
+
+    def test_a_write_on_one_side_of_a_condition_is_refused_not_dropped(self):
+        rows = {r["name"]: r for r in agree.check("tests/c/exprs.c", str(ROOT))}
+        self.assertEqual(rows["walk"]["verdict"], "refused")
+        self.assertTrue(rows["walk"]["cause"].startswith("effect in a condition"))
+
+    def test_a_planted_defect_is_seen(self):
+        def later(text):   # (*p)++ given the new value, as ++*p would be
+            return text.replace("(prim bit_xor", "(prim bit_xor") if "k_bump_u0" not in text else \
+                __import__("re").sub(r"\(kMul (v\d+) \(100 : UInt64\)\)", lambda m: f"(kMul (kAdd {m.group(1)} (1 : UInt64)) (100 : UInt64))", text)
+        rows = {r["name"]: r for r in agree.check("tests/c/exprs.c", str(ROOT), change=later)}
+        self.assertGreater(rows["bump"]["differ"], 0)
+
+
 @unittest.skipUnless(agree.tools() and os.environ.get("UORC_LEXLEAN"), "UORC_LEXLEAN is not set: lexlean check is not run here")
 class Checked(unittest.TestCase):
     """Each test file's models, in the other lane's module and project, pass lexlean check (run inside WSL on Windows)."""
@@ -313,14 +336,20 @@ class Checked(unittest.TestCase):
         import subprocess
         import tempfile
         lane = pathlib.Path(os.environ["UORC_MODELLED"])
-        for name in ("memory", "calls", "frame", "loops"):
+        for name in ("memory", "calls", "frame", "loops", "exprs"):
             with self.subTest(name), tempfile.TemporaryDirectory() as tmp:
                 project = pathlib.Path(tmp) / "project"
                 shutil.copytree(lane / "project", project, ignore=shutil.ignore_patterns(".lexlean", ".lake", "src"))
                 (project / "src").mkdir()
                 unit, functions = modelled.load("clang", list(lift.DIALECT), f"tests/c/{name}.c", str(ROOT))
                 body = pathlib.Path(tmp) / "body.lex"
-                body.write_text("".join(modelled.emit(unit, f)[1] + "\n" for f in functions), encoding="utf-8", newline="\n")
+                texts = []
+                for f in functions:
+                    try:
+                        texts.append(modelled.emit(unit, f)[1] + "\n")
+                    except modelled.Refuse:
+                        pass   # a refused function has no text to check
+                body.write_text("".join(texts), encoding="utf-8", newline="\n")
                 subprocess.run([sys.executable, str(lane / "module.py"), str(project / "src" / "Lifted.lex.tex"), str(body)],
                                check=True, env={**os.environ, "MODELLED_BOUNDARY": "1"})
                 if sys.platform == "win32":

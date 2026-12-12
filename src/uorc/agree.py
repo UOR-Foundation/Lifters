@@ -111,6 +111,8 @@ def recorders(unit, functions, emitted, source):
             if f.get("kind") != "DeclRefExpr" or f["referencedDecl"]["kind"] != "FunctionDecl":
                 continue
             name, begin = f["referencedDecl"]["name"], f["range"]["begin"]
+            if name in modelled.INLINE:
+                continue   # the model computes it in place: not a boundary, nothing to record
             decl = unit.decls.get(name)
             why = ("a call written inside a macro" if "spellingLoc" in begin or "offset" not in begin else
                    "a callee the file does not declare" if decl is None else

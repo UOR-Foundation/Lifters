@@ -213,6 +213,12 @@ where the loop starts, matches on the fuel first (one unit a turn; out of fuel i
 runs what follows the loop on the way out. `break` and `continue` go there or round again. Loops
 that call each other, as nested loops do, are one mutual group. On `tests/c/loops.c`: 10 of 10
 emitted, 240 calls agree, 0 differ, 0 no claim; lexlean check accepts the text. A local never set
-before a loop and read after it is refused. This is
+before a loop and read after it is refused.
+
+A GNU statement expression `({ ...; value; })` runs its statements straight through in place;
+one that holds a branch or a loop is refused. `__builtin_expect` is its first argument. A comma,
+an assignment, a compound assignment and an increment may be used as values. A write on one side
+of `&&`, `||` or `?:` is refused (cause "effect in a condition"): that side's model is evaluated
+apart, and the write would be lost. On `tests/c/exprs.c`: 8 of 9 emitted, 192 calls agree, 0 differ. This is
 not yet a row of the register of claims in `model/ids.toml`, and no emitted text has been through
 `lexlean check`.

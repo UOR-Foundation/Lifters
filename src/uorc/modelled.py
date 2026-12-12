@@ -23,6 +23,7 @@ TRAPPED = "(ctor Option.some [Ran] (ctor Ran.trapped))"
 IMPORTS = "(Map UInt64 (Fn ((Map UInt64 UInt8)) (Fn (UInt64) (Fn (UInt64) (Fn (UInt64) (Fn (UInt64) (Fn (UInt64) (Fn (UInt64) (Option Ran)))))))))"
 STACK_BASE, STACK_LIMIT = 0x200000000000, 4096   # the other lane's: frames at addresses made up per unit, never the same twice
 FRAMED = {}       # definition name -> True when it keeps objects in a frame: a callee could write there unseen by a recording
+INLINE = {"__builtin_expect"}   # builtins the model computes in place, never a boundary
 LOOPS = {}        # definition name -> how many loop definitions it carries
 BOUNDARIES = {}   # definition name -> [(symbol, argument count, variadic)]: the calls it makes, each answered by the imports map
 
@@ -312,6 +313,12 @@ class Function:
             return self.choose(self.zero(c), lambda s: self.expr(e["inner"][2], s)[0], lambda s: self.expr(e["inner"][1], s)[0], cx), t
         if kind == "CallExpr":
             return self.call(e, t, cx)
+        if kind == "CompoundAssignOperator":   # used as a value: the value written; the place is worked out once
+            where = self.place(e["inner"][0], cx)
+            self.effect(e, cx, where=where)
+            return self.read(where, cx)[0], t
+        if kind == "StmtExpr":
+            return self.statement_value(e, t, cx)
         if kind == "UnaryExprOrTypeTraitExpr" and e.get("name") == "sizeof":
             of = e.get("argType") or (e["inner"][0]["type"] if e.get("inner") else None)
             if of is None:
@@ -326,6 +333,8 @@ class Function:
         """A value picked by a condition; a branch that reads memory or divides is evaluated only when taken."""
         a, b = Context(self, cx.env, cx.memory, calls=False), Context(self, cx.env, cx.memory, calls=False)
         x, y = when_zero(a), otherwise(b)
+        if a.env is not cx.env or b.env is not cx.env or a.memory != cx.memory or b.memory != cx.memory:
+            raise Refuse("effect in a condition", "a write on one side of &&, || or ?:, kept only when that side runs")
         if not a.wrappers and not b.wrappers:
             return cx.let(f"(if {is_zero} then {x} else {y})")
         some = "(ctor Option.some [UInt64] %s)"
@@ -339,6 +348,9 @@ class Function:
         if f.get("kind") != "DeclRefExpr" or f["referencedDecl"]["kind"] != "FunctionDecl":
             raise Refuse("call through a pointer")
         name = f["referencedDecl"]["name"]
+        if name in INLINE and len(e["inner"]) == 3:   # a hint to the compiler: its value is its first argument's
+            self.expr(e["inner"][2], cx)
+            return self.expr(e["inner"][1], cx)[0], t
         if name.startswith("__builtin_"):
             raise Refuse("compiler builtin: " + name)
         if not cx.calls:
@@ -393,8 +405,12 @@ class Function:
             if where[0] != "memory":
                 raise Refuse("address of an object", "the address of a local held in no frame")
             return where[1], t
-        if op in ("++", "--"):
-            raise Refuse("node: UnaryOperator " + op, "an increment used as a value")
+        if op in ("++", "--"):   # used as a value: the new value before, the old after
+            where = self.place(inner, cx)
+            old, _ = self.read(where, cx)
+            old = cx.let(old)
+            self.effect(e, cx, where=where, old=old)
+            return (old if e.get("isPostfix") else self.read(where, cx)[0]), t
         if op == "__extension__":
             return self.expr(inner, cx)
         term, src = self.expr(inner, cx)
@@ -416,8 +432,14 @@ class Function:
 
     def binary(self, e, t, cx):
         op = e["opcode"]
-        if op in ("=", ","):
-            raise Refuse("comma expression" if op == "," else "node: assignment as a value")
+        if op == ",":
+            self.effect(e["inner"][0], cx)
+            return self.expr(e["inner"][1], cx)
+        if op == "=":   # an assignment used as a value: the value written
+            where = self.place(e["inner"][0], cx)
+            term = cx.let(self.expr(e["inner"][1], cx)[0])
+            self.write(where, term, cx)
+            return term, t
         if op in ("&&", "||"):
             a, _ = self.expr(e["inner"][0], cx)
             rest = lambda s: self.flip(self.truth(self.zero(self.expr(e["inner"][1], s)[0])))
@@ -538,7 +560,7 @@ class Function:
 
     # ---------------------------------------------------------------- statements
 
-    def effect(self, e, cx):
+    def effect(self, e, cx, where=None, old=None):
         """An expression statement: an assignment, an increment, or a value thrown away."""
         kind = e["kind"]
         if kind == "ParenExpr":
@@ -548,7 +570,7 @@ class Function:
             term, _ = self.expr(e["inner"][1], cx)
             return self.write(where, term, cx)
         if kind == "CompoundAssignOperator":
-            where, op = self.place(e["inner"][0], cx), e["opcode"][:-1]
+            where, op = (where or self.place(e["inner"][0], cx)), e["opcode"][:-1]
             (old, t), (b, tb) = self.read(where, cx), self.expr(e["inner"][1], cx)
             if t.kind == "ptr":
                 if op not in ("+", "-") or t.to is None:
@@ -561,8 +583,11 @@ class Function:
             value = self.arithmetic(op, self.convert(old, t, mid), b, mid, tb, e["inner"][1], cx)
             return self.write(where, self.convert(value, mid, t), cx)
         if kind == "UnaryOperator" and e["opcode"] in ("++", "--"):
-            where = self.place(e["inner"][0], cx)
-            old, t = self.read(where, cx)
+            if where is None:
+                where = self.place(e["inner"][0], cx)
+            t = where[2]
+            if old is None:
+                old, t = self.read(where, cx)
             step = lit(1) if t.kind == "int" else lit(self.unit.size(self.unit.type(t.to))) if t.to else None
             if step is None:
                 raise Refuse("pointer arithmetic on a function pointer")
@@ -598,21 +623,7 @@ class Function:
             term, t = self.expr(s["inner"][0], cx)
             return close(self.done(cx.memory, term if t.kind != "void" else lit(0)))
         if kind == "DeclStmt":
-            for d in s.get("inner", []):
-                if d["kind"] != "VarDecl":
-                    continue   # a type declared in a body
-                if d.get("storageClass") in ("static", "extern"):
-                    raise Refuse("static or extern local")
-                t = self.unit.type(d["type"])
-                init = next((c for c in d.get("inner", []) if not c.get("kind", "").endswith("Attr")), None) if d.get("init") else None
-                if t.kind not in ("int", "ptr") or d["id"] in self.taken:
-                    if t.kind == "arr" and t.count is None:
-                        raise Refuse("array local", "of a size the compiler does not state")
-                    self.frame[d["id"]] = self.slot(self.unit.size(t))   # a fresh place each time the declaration is met
-                    if init:
-                        self.initialize(self.frame[d["id"]], t, init, cx)
-                    continue
-                cx.env = {**cx.env, d["id"]: ((cx.let(self.expr(init, cx)[0]) if init else None), t)}
+            self.declare(s, cx)
             return close(self.run(rest, cx.env, cx.memory))
         if kind == "UorcIf":
             c, _ = self.expr(s["cond"], cx)
@@ -661,6 +672,43 @@ class Function:
             raise Refuse("inline assembly")
         self.effect(s, cx)
         return close(self.run(rest, cx.env, cx.memory))
+
+    def declare(self, s, cx):
+        for d in s.get("inner", []):
+            if d["kind"] != "VarDecl":
+                continue   # a type declared in a body
+            if d.get("storageClass") in ("static", "extern"):
+                raise Refuse("static or extern local")
+            t = self.unit.type(d["type"])
+            init = next((c for c in d.get("inner", []) if not c.get("kind", "").endswith("Attr")), None) if d.get("init") else None
+            if t.kind not in ("int", "ptr") or d["id"] in self.taken:
+                if t.kind == "arr" and t.count is None:
+                    raise Refuse("array local", "of a size the compiler does not state")
+                self.frame[d["id"]] = self.slot(self.unit.size(t))   # a fresh place each time the declaration is met
+                if init:
+                    self.initialize(self.frame[d["id"]], t, init, cx)
+                continue
+            cx.env = {**cx.env, d["id"]: ((cx.let(self.expr(init, cx)[0]) if init else None), t)}
+
+    def statement_value(self, e, t, cx):
+        """A GNU statement expression: its statements run in order, straight through; its value is the last one's."""
+        stmts = [c for c in e["inner"][0].get("inner", []) if c.get("kind")]
+        for k, st in enumerate(stmts):
+            kind = st["kind"]
+            if kind == "DeclStmt":
+                self.declare(st, cx)
+            elif kind == "NullStmt":
+                pass
+            elif kind.endswith("Stmt") and kind not in ("CompoundStmt",):
+                from .census import STATEMENTS
+                raise Refuse("statement expression", "holding " + (STATEMENTS.get(kind) or kind))
+            elif kind == "CompoundStmt":
+                raise Refuse("statement expression", "holding a block")
+            elif k == len(stmts) - 1 and t.kind != "void":
+                return self.expr(st, cx)
+            else:
+                self.effect(st, cx)
+        return lit(0), t
 
     def loop(self, s, rest, cx):
         """A loop as its own definition, matching on the fuel first: each turn costs one, and out of fuel is none.
