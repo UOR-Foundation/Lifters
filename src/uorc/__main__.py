@@ -16,6 +16,10 @@
                                    run each such definition against the original compiled by clang, on sampled calls,
                                    comparing the result and every byte of memory; needs UORC_MODELLED (see agree.py).
                                    --records and --calls write what the other lane's workspace.py and compiled driver read
+  python -m uorc project SRC --out DIR [--check]
+                                   every C file under SRC as one LexLean project over the shared model of memory, with
+                                   frontier.toml (each function lifted, or refused with its cause) and records.json;
+                                   --check writes nothing and says whether DIR is the current projection; needs UORC_MODELLED
   python -m uorc model              write UORC's own model in app/src from model/routes.toml and the C under fixtures/
 """
 from __future__ import annotations
@@ -24,7 +28,7 @@ import pathlib
 import re
 import sys
 
-from . import agree, census, lift, modelled, register, routes, signatures
+from . import agree, census, lift, modelled, project, register, routes, signatures
 
 ROOT = routes.ROOT
 
@@ -118,6 +122,11 @@ def main(argv):
         print(f"{sum(r['verdict'] == 'emitted' for r in rows)} of {len(rows)} functions emitted; calls: agree {sum(r['agree'] for r in rows)}, "
               f"differ {differ}, no claim {sum(r['no_claim'] for r in rows)}")
         return 1 if differ else 0
+    if cmd == "project":
+        code = project.main(argv[1:], sys.stdout.write)
+        if code == 64:
+            print(__doc__, file=sys.stderr)
+        return code
     if cmd == "model":
         model()
         return 0

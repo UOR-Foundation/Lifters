@@ -159,6 +159,22 @@ of causes: the functions it touches, and the functions it alone stops. The secon
 
 It is measured on the C in this repository only (`UC-12`, level open).
 
+## A whole folder at once
+
+```sh
+UORC_MODELLED=path/to/modelled-lift python -m uorc project SRC --out DIR
+cd DIR && lexlean lock && lexlean check
+python -m uorc project SRC --out DIR --check
+```
+
+As `uorust project` does for a Cargo workspace, this writes every C file under SRC as one LexLean
+project over the shared model of memory: `src/Lifted.lex.tex` (the prelude, then each function the
+memory emitter admits; file n is unit n), `frontier.toml` (each function lifted or refused with
+its first cause, each file that did not compile with the default flags), and `records.json` for
+the other lane. `--check` writes nothing and says whether DIR is the current projection. Lifted
+means a definition was written and lexlean check reads it; whether its calls agree is `uorc agree`'s
+question. On `tests/c`: 70 of 76 functions lifted, and lexlean check accepts the project.
+
 ## The memory emitter
 
 The lift above has no memory, and the register shows memory is what stops nearly every function of a
