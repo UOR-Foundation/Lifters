@@ -3,6 +3,7 @@
 The agreement tests need the other lane's prelude and evaluator, which this repository does not copy:
 set UORC_MODELLED to the folder that holds prelude.lex and evaluate.py. Without it they are skipped.
 """
+import os
 import pathlib
 import sys
 import unittest
@@ -119,7 +120,7 @@ class Frame(unittest.TestCase):
         self.assertEqual(min(slots), modelled.STACK_BASE)
         fills = [int(a) for a in __import__("re").findall(r"\(kFill memory \((\d+) : UInt64\)", "".join(texts.values()))]
         self.assertTrue(fills and all(a % 16 == 0 for a in fills))   # each object starts 16-aligned; its members lie inside it
-        self.assertRegex(texts["pick3"], r"\(kFill memory \(\d+ : UInt64\) \(0 : UInt8\) \(16 : Nat\)\)")
+        self.assertRegex(texts["pick3"], r"\(kFill memory \(\d+ : UInt64\) \(0 : UInt8\) 16\)")
         self.assertRegex(texts["bump_parameter"], r"(?s)^.*body: \(let v1 : UInt64 := \(prim bit_and r0 .*\(match \(kStore4 memory \(\d+ : UInt64\) v1\)")
         self.assertRegex(texts["swap_sum"], r"\(kAdd \(\d+ : UInt64\) \(4 : UInt64\)\)")      # member b of a local struct
 
@@ -226,7 +227,7 @@ class Agree(unittest.TestCase):
         import re
 
         def unfilled(text):   # the zero fill of {0} left out: the model would read missing bytes, never a wrong one
-            return re.sub(r"\(kFill memory \(\d+ : UInt64\) \(0 : UInt8\) \(32 : Nat\)\)", "(ctor Option.some [(Map UInt64 UInt8)] memory)", text) if "k_zeroed_u0" in text else text
+            return re.sub(r"\(kFill memory \(\d+ : UInt64\) \(0 : UInt8\) 32\)", "(ctor Option.some [(Map UInt64 UInt8)] memory)", text) if "k_zeroed_u0" in text else text
 
         def member(text):     # member b of a local struct read at member a's offset
             return re.sub(r"\(kAdd (\(\d+ : UInt64\)) \(4 : UInt64\)\)", r"\1", text) if "k_pair_first_u0" in text else text
@@ -243,3 +244,31 @@ class Agree(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+@unittest.skipUnless(agree.tools() and os.environ.get("UORC_LEXLEAN"), "UORC_LEXLEAN is not set: lexlean check is not run here")
+class Checked(unittest.TestCase):
+    """Each test file's models, in the other lane's module and project, pass lexlean check (run inside WSL on Windows)."""
+
+    def test_each_file_passes_lexlean_check(self):
+        import shutil
+        import subprocess
+        import tempfile
+        lane = pathlib.Path(os.environ["UORC_MODELLED"])
+        for name in ("memory", "calls", "frame"):
+            with self.subTest(name), tempfile.TemporaryDirectory() as tmp:
+                project = pathlib.Path(tmp) / "project"
+                shutil.copytree(lane / "project", project, ignore=shutil.ignore_patterns(".lexlean", ".lake", "src"))
+                (project / "src").mkdir()
+                unit, functions = modelled.load("clang", list(lift.DIALECT), f"tests/c/{name}.c", str(ROOT))
+                body = pathlib.Path(tmp) / "body.lex"
+                body.write_text("".join(modelled.emit(unit, f)[1] + "\n" for f in functions), encoding="utf-8", newline="\n")
+                subprocess.run([sys.executable, str(lane / "module.py"), str(project / "src" / "Lifted.lex.tex"), str(body)],
+                               check=True, env={**os.environ, "MODELLED_BOUNDARY": "1"})
+                if sys.platform == "win32":
+                    path = subprocess.run(["wsl", "-e", "wslpath", "-a", str(project).replace("\\", "/")], capture_output=True,
+                                          text=True, check=True).stdout.strip()
+                    run = subprocess.run(["wsl", "-e", "bash", "-lc", f"cd '{path}' && lexlean check"], capture_output=True, text=True)
+                else:
+                    run = subprocess.run(["lexlean", "check"], cwd=project, capture_output=True, text=True)
+                self.assertEqual(run.returncode, 0, (run.stdout + run.stderr)[:800])

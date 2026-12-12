@@ -224,7 +224,7 @@ class Function:
             return self.write(("memory", lit(address), t), self.expr(init, cx)[0], cx)
         size = self.unit.size(t)
         name = self.fresh("m")
-        cx.wrappers.append(("memory", name, f"(kFill {cx.memory} {lit(address)} (0 : UInt8) ({size} : Nat))"))
+        cx.wrappers.append(("memory", name, f"(kFill {cx.memory} {lit(address)} (0 : UInt8) {size})"))
         cx.memory = name
         items = [c for c in init.get("inner", []) if c.get("kind")]
         if t.kind == "arr":
