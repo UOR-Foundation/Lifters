@@ -257,7 +257,7 @@ def infer(fn, sigs, classes):
         fn.state = info
         fn.mutates = any(isinstance(t, ast.Attribute) and isinstance(t.value, ast.Name) and t.value.id == fn.receiver
                          for n in ast.walk(node) if isinstance(n, (ast.Assign, ast.AugAssign, ast.AnnAssign))
-                         for t in (n.targets if isinstance(n, ast.Assign) else [n.target]))
+                         for t in (n.targets if isinstance(n, ast.Assign) else [n.target])) or node.name in info.get("mutators", ())
     args = a.args[1:] if fn.receiver else a.args
     defaults = dict(zip(fn.params[len(fn.params) - len(a.defaults):], a.defaults))
     types = {}
@@ -948,6 +948,34 @@ class Lifter:
             b, tb = self.block(s.orelse if ends(s.orelse) else s.orelse + rest, env)
             a, b, ta = merge(a, ta, b, tb)
             return f"(if {self.truth(c, tc)} then {a} else {b})", ta
+        name = transition_call(s, self.fn.receiver) if self.fn.receiver else None
+        g = self.lifted.get(f"{self.fn.cls}.{name}") if name else None
+        if g is not None and g.mutates:
+            # A transition called as a statement: the state after it is bound once, and the rest reads its fields.
+            if not self.fn.mutates or "__state__" not in env:
+                raise Refuse("call", "call outside the lift: a state transition called from a function that is not one")
+            if not isinstance(self.ctx, FnCtx):
+                raise Refuse("call", "call outside the lift: a state transition called inside a loop")
+            e = s.value
+            if any(k.arg is None for k in e.keywords):
+                raise Refuse("form", "form outside the lift: ** in a call")
+            nodes = self.spread(e, g) if (e.keywords or len(e.args) < len(g.params)) else e.args
+            if len(nodes) != len(g.params):
+                raise Refuse("call", f"call outside the lift: {g.key} with defaults left out")
+            texts = []
+            for x, p in zip(nodes, g.params):
+                a, t = self.expr(x, env)
+                if t != g.ptypes[p] and g.ptypes[p] != VAL:
+                    raise Refuse("type", f"type outside the lift: {g.key} takes {g.ptypes[p]} for {p}")
+                texts.append(box(a, t) if g.ptypes[p] == VAL and t != VAL else a)
+            self.fn.callees.add(g.key)
+            self.fn.attr_lines.add(s.lineno)   # a call no answered input reaches was checked by nothing: refused, as a field read is
+            self.steps = getattr(self, "steps", 0) + 1
+            st = f"st_{self.steps}"
+            after = {f: (f"(project {st} {field_lex(f)})", t) for f, (_, t) in env["__state__"].items()}
+            text, t = self.block(rest, {**env, "__state__": after})
+            call = f"({g.lex} {state_text(g.state, env['__state__'])}{''.join(' ' + x for x in texts)})"
+            return f"(let {st} : {g.state['lex']} := {call}; {text})", t
         if isinstance(s, ast.Try):
             # The lift has no model of raising: a try is its body, then its else. An input on which CPython ran an except
             # clause is no vector, as an input CPython raised on is none, and the register says so.
@@ -1582,13 +1610,38 @@ def collect(root):
                                         hints[st.target.id] = "list"
                             elif isinstance(st, ast.FunctionDef) and st.name == "__init__":
                                 init_fields(st, fields, hints, plain)
-                        classes[(rel, child.name)] = {"fields": fields, "hints": hints, "plain": plain, "lex": ident(rel, child.name + "State", used)}
+                        classes[(rel, child.name)] = {"fields": fields, "hints": hints, "plain": plain, "lex": ident(rel, child.name + "State", used),
+                                                      "mutators": mutators(child)}
                     visit(child, prefix + child.name + ".", top, child.name if top else None)
         visit(tree, "", True, None)
         modules.append((rel, fns))
     for (rel, name), info in classes.items():
         CLASS_FIELDS.setdefault(name, info["fields"])
     return modules, classes, used, rows
+
+
+def mutators(cls):
+    """The methods of cls that change its fields: by assigning one, or by calling, as a statement, a method that does."""
+    methods = [m for m in cls.body if isinstance(m, ast.FunctionDef) and m.args.args]
+    out = {m.name for m in methods if any(isinstance(t, ast.Attribute) and isinstance(t.value, ast.Name) and t.value.id == m.args.args[0].arg
+                                          for n in ast.walk(m) if isinstance(n, (ast.Assign, ast.AugAssign, ast.AnnAssign))
+                                          for t in (n.targets if isinstance(n, ast.Assign) else [n.target]))}
+    grew = True
+    while grew:
+        grew = False
+        for m in methods:
+            if m.name not in out and any(transition_call(st, m.args.args[0].arg) in out for st in ast.walk(m)):
+                out.add(m.name)
+                grew = True
+    return out
+
+
+def transition_call(st, receiver):
+    """The method name when statement st is receiver.name(...), else None."""
+    if (isinstance(st, ast.Expr) and isinstance(st.value, ast.Call) and isinstance(st.value.func, ast.Attribute)
+            and isinstance(st.value.func.value, ast.Name) and st.value.func.value.id == receiver):
+        return st.value.func.attr
+    return None
 
 
 def init_fields(init, fields, hints, plain):
@@ -1750,7 +1803,7 @@ def lift_tree(root, vectors=8, excluded=None):
                 bad = f"vectors: no sampled input CPython answered enters the loop at line {unentered[0]}"
             unread = sorted(n for n in fn.attr_lines if n not in reached)
             if vecs and not bad and unread:
-                bad = f"vectors: no sampled input CPython answered reaches the field read at line {unread[0]}"
+                bad = f"vectors: no sampled input CPython answered reaches the field read or transition call at line {unread[0]}"
             if bad or not vecs:
                 verdict[fn] = {"kind": "residue", "reason": "type" if bad and bad.startswith("type") else "vectors", "detail": bad or ("vectors: CPython raised, or ran an except clause, on every sampled input" if fn.handlers else "vectors: CPython raised on every sampled input")}
                 del lifted[key]

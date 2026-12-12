@@ -49,7 +49,7 @@ class Dynamic(unittest.TestCase):
 
     def test_a_field_no_sampled_input_reaches_is_refused(self):
         got = verdicts("def deep(x):\n    if x is None:\n        return 0\n    if x == 7:\n        return x.missing\n    return 1\n")
-        self.assertEqual(got["deep"]["detail"], "vectors: no sampled input CPython answered reaches the field read at line 5")
+        self.assertEqual(got["deep"]["detail"], "vectors: no sampled input CPython answered reaches the field read or transition call at line 5")
 
     def test_a_pyvalue_read_as_a_plain_type_is_refused_when_cpython_returns_another(self):
         got = verdicts("def size(x) -> int:\n    return x\n")

@@ -67,6 +67,7 @@ npx prism-code build                  # writes app/.prism/build/uopython.holo an
 | Try | `model/tries.py`, `app/src/Tries.lex.tex`, `model/tries.frontier.toml` | `try` and `except` lifted as the body and its `else`: a body that returns, one that assigns, an `else` clause and a `try` in a loop (`UP-18`); a `try` with `finally`, recorded as refused. |
 | Logs | `model/logs.py`, `app/src/Logs.lex.tex`, `model/logs.frontier.toml` | Functions whose only effect is log and print lines, lifted as their value and their log (`UP-19`); a caller of a logging function and a log call with format arguments, recorded as not lifted. |
 | Calls | `model/calls.py`, `app/src/Calls.lex.tex`, `model/calls.frontier.toml` | Calls of the project's own functions and methods with keyword arguments in any order and literal defaults left out (`UP-20`); a keyword the callee does not take and a computed default, recorded as refused. |
+| Transitions | `model/transitions.py`, `app/src/Transitions.lex.tex`, `model/transitions.frontier.toml` | Methods that change their object by calling another method that does, as a statement: twice in a row and in one branch (`UP-21`); a call inside a loop, recorded as refused. |
 | Self-lift | `app/src/Lifted.lex.tex` | The lift applied to UOPython's own source (`UP-09`). |
 
 ## The route table
@@ -169,6 +170,8 @@ Measured, not claimed:
   kernel-checked; the other takes the str of a float.
 - **The dynamic-value fixture:** 10 of 11 functions lifted, 66 CPython
   vectors, all kernel-checked; the other reads a field of an int.
+- **The transition fixture:** 4 of 5 methods lifted, 32 CPython vectors,
+  all kernel-checked.
 - **The call fixture:** 10 of 12 functions lifted, 78 CPython vectors, all
   kernel-checked.
 - **The log fixture:** 4 of 6 functions lifted with their logs, 62 CPython

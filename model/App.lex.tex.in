@@ -13,6 +13,7 @@
 \importmodule{Tries}
 \importmodule{Logs}
 \importmodule{Calls}
+\importmodule{Transitions}
 \title{Text application model}
 \begin{semanticmodule}
 definition{
