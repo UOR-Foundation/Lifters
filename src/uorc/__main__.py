@@ -12,10 +12,11 @@
   python -m uorc modelled FILE.c [--records FILE]
                                    write each function of FILE.c as a definition over the shared model of memory
                                    (values as UInt64, memory as a map of bytes); the prelude it names is not included
-  python -m uorc agree FILE.c [--calls DIR]
+  python -m uorc agree --cmd FILE.cmd | FILE.c [--root DIR] [--calls DIR]
                                    run each such definition against the original compiled by clang, on sampled calls,
                                    comparing the result and every byte of memory; needs UORC_MODELLED (see agree.py).
                                    --records and --calls write what the other lane's workspace.py and compiled driver read
+                                   --cmd reads a kbuild unit under its own flags and runs it as a user-space program
   python -m uorc project SRC --out DIR [--check]
                                    every C file under SRC as one LexLean project over the shared model of memory, with
                                    frontier.toml (each function lifted, or refused with its cause) and records.json;
@@ -114,8 +115,28 @@ def main(argv):
             write(argv[3], json.dumps({"lifted": records}, indent=1, sort_keys=True) + "\n")
         print(f"{emitted} of {len(functions)} functions emitted", file=sys.stderr)
         return 0
-    if cmd == "agree" and (len(argv) == 2 or (len(argv) == 4 and argv[2] == "--calls")):
-        rows = agree.check(argv[1].replace("\\", "/"), ".", calls=argv[3] if len(argv) == 4 else None)
+    if cmd == "agree":
+        opts, rest, i = {}, [], 1
+        while i < len(argv):
+            if argv[i] in ("--cmd", "--root", "--calls") and i + 1 < len(argv):
+                opts[argv[i]] = argv[i + 1]
+                i += 2
+            else:
+                rest.append(argv[i])
+                i += 1
+        if bool(rest) == ("--cmd" in opts) or len(rest) > 1 or any(r.startswith("--") for r in rest):
+            print(__doc__, file=sys.stderr)
+            return 2
+        from . import signatures
+        try:
+            if "--cmd" in opts:
+                compiler, flags, source = signatures.read_command(opts["--cmd"])
+                rows = agree.check(source, opts.get("--root") or ".", calls=opts.get("--calls"), compiler=compiler, flags=flags)
+            else:
+                rows = agree.check(rest[0].replace("\\", "/"), opts.get("--root") or ".", calls=opts.get("--calls"))
+        except (modelled.Refuse, signatures.Refused) as r:
+            print(f"refused: {r}", file=sys.stderr)
+            return 1
         for r in rows:
             print(f"{r['name']}: " + (f"agree {r['agree']}, differ {r['differ']}, no claim {r['no_claim']}" if r["verdict"] == "emitted" else f"refused, {r['cause']}"))
         differ = sum(r["differ"] for r in rows)

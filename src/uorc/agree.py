@@ -22,6 +22,21 @@ from . import lift, modelled
 
 ARENA, SLOTS, FUEL = 64, 6, 1_000_000
 
+# A kernel unit's flags that make code only a kernel can run or link: the harness is a user-space program,
+# so these go and every -D, -I and -include stays, and the preprocessed text is the kernel's own.
+KERNEL_ONLY = ("-ffreestanding", "-mno-red-zone", "-pg", "-mfentry", "-mskip-rax-setup", "-nostdlib", "-mrecord-mcount", "-mnop-mcount")
+KERNEL_ONLY_PREFIX = ("-mcmodel=", "-mindirect-branch", "-mfunction-return", "-mretpoline", "-mharden-sls", "-fpatchable-function-entry",
+                      "-fsanitize", "-mstack-protector-guard", "-fstack-protector", "-mpreferred-stack-boundary", "-mstack-alignment")
+LIBC = {"printf", "fflush", "fork", "waitpid", "_exit", "main", "memcpy", "memset", "memmove", "memcmp"}   # the harness and the compiler call these
+COMPILE_FAILED = 125
+
+
+def harness_flags(flags, source):
+    """The unit's flags for a user-space harness read from stdin: kernel-only code generation dropped, the source's own
+    folder searched for its quoted includes as when clang reads the file itself."""
+    kept = [f for f in flags if f not in KERNEL_ONLY and not f.startswith(KERNEL_ONLY_PREFIX)]
+    return kept + ["-iquote", str(pathlib.PurePosixPath(source).parent)]
+
 
 def tools():
     """(Machine factory, prelude path) from the other lane's folder, or None when it is not on this machine."""
@@ -209,7 +224,7 @@ def samples(name, widths, pointers, n):
     return out
 
 
-def originals(source: bytes, plans, absent=(), recorded="", named=None, weak=()):
+def originals(source: bytes, plans, absent=(), recorded="", named=None, weak=(), flags=None, cwd=None):
     """Run every planned call of the compiled original. plans: (function node, result bits, [(c type, value or None)]).
     named: per plan, the globals its model names [(parameter, symbol, internal, size, writable)]: each writable one is
     filled with seeded bytes first, and each is shown after the call as g:ADDRESS:BEFORE:AFTER. weak: globals the file
@@ -232,7 +247,7 @@ def originals(source: bytes, plans, absent=(), recorded="", named=None, weak=())
                           for k, (_, sym, _, size, writable) in enumerate(globals_))
         after = " ".join(f"uorc_gshow((const unsigned char *)&{sym}, uorc_g{k}, {size});" for k, (_, sym, _, size, _) in enumerate(globals_))
         lines.append(f"\tif (uorc_child()) {{ uorc_fill({seed}); {before} {' '.join(mapping)} {result} {after} uorc_show(); }}")
-    stubs = "".join(f'__asm__(".weak {n}\\n{n}: ud2");\n' for n in sorted(set(absent) - {"printf", "fflush", "fork", "waitpid", "_exit", "main"}))
+    stubs = "".join(f'__asm__(".weak {n}\\n{n}: ud2");\n' for n in sorted(set(absent) - LIBC))
     opaque = "".join(f"static __typeof__({n}) *volatile uorc_f_{n} = {n};\n" for n in sorted({node["name"] for node, _, _ in plans}))
     driver = f"""
 #undef main
@@ -333,13 +348,20 @@ int main(void)
     storage = "".join(f"__attribute__((weak)) __typeof__({w}) {w};\n" for w in sorted(weak)).encode()
     harness = (b"#define main uorc_original_main\nstatic int uorc_span(int, const unsigned char *, unsigned long);\n"
                b"#line 1 \"original.c\"\n" + source + b"\n" + storage + driver)
-    script = f"f=$(mktemp) && {lift.clang()} {' '.join(lift.DIALECT)} -O2 -w -x c - -o \"$f\" && \"$f\"; r=$?; rm -f \"$f\"; exit $r"
+    import shlex
+    given = " ".join(shlex.quote(f) for f in (flags if flags is not None else lift.DIALECT))
+    link = " -no-pie" if flags is not None else ""
+    script = (f"f=$(mktemp) && {{ {lift.clang()} {given} -O2 -w -x c - -o \"$f\"{link} || {{ rm -f \"$f\"; exit {COMPILE_FAILED}; }}; }} "
+              f"&& \"$f\"; r=$?; rm -f \"$f\"; exit $r")
     for attempt in range(4):
-        r = lift.shell(script, harness)
+        r = lift.shell(script, harness, cwd)
         if r.returncode == 0 or r.stdout or r.stderr.strip():
             break   # WSL itself did not start: ask again
         import time
         time.sleep(3)
+    if r.returncode == COMPILE_FAILED and not r.stdout:
+        errors = [ln for ln in r.stderr.decode(errors="replace").splitlines() if "error" in ln]
+        raise modelled.Refuse("harness", "does not compile: " + (errors or ["clang refused it"])[0][:200])
     out = []
     for ln in r.stdout.decode().splitlines():
         words = ln.split()
@@ -387,15 +409,18 @@ def judge(machine, name, registers, base, before, result, after, signal=None, re
     return "agree" if same else "differ"
 
 
-def check(source_path, cwd, vectors=24, change=None, calls=None):
+def check(source_path, cwd, vectors=24, change=None, calls=None, compiler=None, flags=None, seen=None):
     """Per function of one C file: emitted or refused, and the calls that agree, differ or make no claim.
     change, when given, rewrites the emitted text first: a planted defect, to show that a differ is seen.
-    calls, when given, is a folder that gets SYMBOL.calls per emitted function, for the other lane's compiled driver."""
+    calls, when given, is a folder that gets SYMBOL.calls per emitted function, for the other lane's compiled driver.
+    seen, when given, is a list that gets each call as judged.
+    compiler and flags, when given, are a unit's own compile command (a kbuild .o.cmd): the unit is read under them,
+    and the harness is compiled from the same text as a user-space program (see harness_flags)."""
     kit = tools()
     if kit is None:
         raise RuntimeError("UORC_MODELLED does not name a folder holding evaluate.py and prelude.lex")
     evaluate, prelude = kit
-    unit, functions = modelled.load("clang", list(lift.DIALECT), source_path, cwd)
+    unit, functions = modelled.load(compiler or "clang", list(flags) if flags is not None else list(lift.DIALECT), source_path, cwd)
     rows, texts, plans, owners = [], [], [], []
     for node in functions:
         row = {"name": node["name"], "verdict": "refused", "cause": None, "agree": 0, "differ": 0, "no_claim": 0}
@@ -421,7 +446,12 @@ def check(source_path, cwd, vectors=24, change=None, calls=None):
     plans, owners = [p for p, _ in kept], [o for _, o in kept]
     named = [modelled.GLOBALS.get(name, []) for _, name in owners]
     weak = {g["name"] for g in unit.globals.values() if g.get("storageClass") == "extern" and not g.get("init")}
-    answers = originals(source, plans, unit.absent, recorded, [[(p, sym, i, n, w) for p, sym, i, n, w in gl] for gl in named], weak)   # a function the file only declares gets a body that traps, so the file links
+    absent = unit.absent
+    if flags is not None:   # a unit's headers declare far more than it uses: stub and give storage only to what a body names
+        weak &= unit.referenced
+        absent = (absent | unit.referenced) & unit.declared_only
+    answers = originals(source, plans, absent, recorded, [[(p, sym, i, n, w) for p, sym, i, n, w in gl] for gl in named], weak,
+                        harness_flags(flags, source_path) if flags is not None else None, cwd)   # a function the file only declares gets a body that traps, so the file links
     if answers is None:
         raise RuntimeError("the compiled original did not finish the planned calls")
     machine = evaluate.Machine(evaluate.read_definitions(prelude_text(prelude) + "\n" + "\n".join(texts)))
@@ -437,8 +467,12 @@ def check(source_path, cwd, vectors=24, change=None, calls=None):
             slot += value is None
         before = fill(seed)
         signal = None if isinstance(answer, tuple) else answer
-        row[judge(machine, name, registers, base, before, result, after, signal, records, shown).replace(" ", "_")] += 1
-        lines.setdefault(node["name"], []).append(calls_line(registers, [v is None for _, v in args], base, before, result, after, answer, records))
+        verdict = judge(machine, name, registers, base, before, result, after, signal, records, shown)
+        row[verdict.replace(" ", "_")] += 1
+        if seen is not None:   # each call as judged, for `uorc prove` to state as a theorem
+            seen.append({"function": node["name"], "definition": name, "verdict": verdict, "registers": registers, "base": base,
+                         "before": before, "after": after, "result": result, "shown": shown, "records": records})
+        lines.setdefault(node["name"], []).append(calls_line(registers, [v is None for _, v in args], base, before, result, after, answer, records, shown))
     if calls:
         folder = pathlib.Path(calls)
         folder.mkdir(parents=True, exist_ok=True)
@@ -447,9 +481,11 @@ def check(source_path, cwd, vectors=24, change=None, calls=None):
     return rows
 
 
-def calls_line(registers, pointers, base, before, result, after, answer, records=()):
+def calls_line(registers, pointers, base, before, result, after, answer, records=(), shown=()):
     """One call in the form the other lane's driver reads (the header of its Driver.lean):
-    `address rdi rsi rdx ret e0 regs window...`, hex without 0x; a window is one pointer argument's arena, before>after."""
+    `address rdi rsi rdx ret e0 regs window...`, hex without 0x; a window is one pointer argument's arena, before>after.
+    Then a word per recorded callee (imp:...) and per global the model names, in its parameters' order:
+    g:ADDRESS:BEFORE:AFTER, the global's address in the original and its bytes around the call."""
     regs = (registers + [0] * 6)[:6]
     trap = {8: "trap:fpe", 11: "trap:segv", 4: "trap:ill"}.get(answer, "trap:segv") if after is None else None
     windows = []
@@ -459,4 +495,4 @@ def calls_line(registers, pointers, base, before, result, after, answer, records
             was = bytes(before[start:start + ARENA]).hex()
             windows.append(was + ">" + (was if after is None else after[start:start + ARENA].hex()))
     return " ".join(["0"] + [format(r, "x") for r in regs[:3]] + [trap or format(result, "x"), "0", ",".join(format(r, "x") for r in regs)] + windows
-                    + [r.word for r in records])
+                    + [r.word for r in records] + [f"g:{a:x}:{was.hex()}:{now.hex()}" for a, was, now in shown])

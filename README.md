@@ -209,6 +209,15 @@ tests are skipped.
 function for its `workspace.py`, and each sampled call as a line for its compiled driver, so the same
 calls can be judged by compiled Lean and not only by the evaluator.
 
+`agree --cmd FILE.o.cmd --root DIR` reads a kbuild unit under its own compile command, as `register`
+does, and runs it natively as a user-space program: the same text under the same `-D`, `-I` and
+`-include` flags, with the flags only a kernel can run or link (`-mcmodel=kernel`, `-ffreestanding`,
+`-mno-red-zone`, `-pg`, `-mfentry`, return thunks, the stack protector's segment guard) left out. A
+function the unit declares and some body names, and has no body for, becomes a stub that traps; an
+extern variable some body names gets weak storage. A unit whose harness does not compile is refused
+with clang's first error line. Nothing is written but the `--calls` folder and the counts. On
+`tests/c/kunit` (a kernel-shaped unit written for the tests): 4 of 4 emitted, 96 calls agree, 0 differ.
+
 For calls, `agree` renames each call site in the emitted functions to a recorder, which prints the
 callee's arguments, the bytes it wrote into the arenas and its result; the model's imports are answered
 from those records, as the other lane's driver answers them.

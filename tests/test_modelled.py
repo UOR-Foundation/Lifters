@@ -242,6 +242,46 @@ class Agree(unittest.TestCase):
         self.assertGreater(rows["divide"]["no_claim"], 0)
 
 
+@unittest.skipUnless(agree.tools(), "UORC_MODELLED does not name the other lane's prelude and evaluator")
+class KernelUnits(unittest.TestCase):
+    """A unit read by its kbuild command, run natively as a user-space program: tests/c/kunit is written for these tests."""
+    KUNIT = ROOT / "tests/c/kunit"
+
+    def unit(self, name, **kw):
+        from uorc import signatures
+        compiler, flags, source = signatures.read_command(str(self.KUNIT / f"lib/.{name}.o.cmd"))
+        return agree.check(source, str(self.KUNIT), compiler=compiler, flags=flags, **kw)
+
+    def test_the_harness_keeps_the_units_text_and_drops_kernel_only_code_generation(self):
+        from uorc import signatures
+        _, flags, source = signatures.read_command(str(self.KUNIT / "lib/.unit.o.cmd"))
+        kept = agree.harness_flags(flags, source)
+        for gone in ("-mcmodel=kernel", "-ffreestanding", "-mno-red-zone", "-pg", "-mfentry", "-mretpoline-external-thunk",
+                     "-mfunction-return=thunk-extern", "-fstack-protector-strong", "-mstack-protector-guard-reg=gs", "-mskip-rax-setup"):
+            self.assertNotIn(gone, kept)
+        for stays in ("-nostdinc", "-I./include", "-include", "./include/kconf.h", "-D__KERNEL__", "-DLIMIT=7"):
+            self.assertIn(stays, kept)
+        self.assertEqual(kept[-2:], ["-iquote", "lib"])
+
+    def test_a_unit_under_its_own_flags_agrees_and_writes_calls(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            rows = self.unit("unit", calls=tmp)
+            self.assertEqual(sorted(p.name for p in pathlib.Path(tmp).iterdir()),
+                             ["bump.calls", "from_base.calls", "scale.calls", "through_helper.calls"])
+        self.assertEqual([(r["name"], r["agree"], r["differ"]) for r in rows],
+                         [("bump", 24, 0), ("scale", 24, 0), ("from_base", 24, 0), ("through_helper", 24, 0)])
+
+    def test_a_planted_defect_in_a_unit_is_seen(self):
+        rows = {r["name"]: r for r in self.unit("unit", change=lambda t: t.replace("(7 : UInt64)", "(8 : UInt64)"))}
+        self.assertGreater(rows["bump"]["differ"], 0)
+
+    def test_a_unit_whose_harness_does_not_compile_is_refused_with_clangs_line(self):
+        with self.assertRaises(modelled.Refuse) as caught:
+            self.unit("opaque")
+        self.assertIn("never completed", str(caught.exception))
+
+
 if __name__ == "__main__":
     unittest.main()
 
@@ -332,6 +372,22 @@ class Expressions(unittest.TestCase):
 class Globals(unittest.TestCase):
     """A global is memory at an address its own parameter gives, as the other lane names it; constant data the file
     states is stored at an address made up for it before the body runs."""
+
+    @unittest.skipUnless(agree.tools(), "UORC_MODELLED does not name the other lane's prelude and evaluator")
+    def test_calls_lines_carry_each_named_global_around_the_call(self):
+        import re
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            agree.check("tests/c/globals.c", str(ROOT), calls=tmp)
+            lines = (pathlib.Path(tmp) / "next_count.calls").read_text().splitlines()
+        self.assertEqual(len(lines), 24)
+        for ln in lines:
+            words = [w for w in ln.split() if w.startswith("g:")]
+            self.assertEqual(len(words), 1)
+            _, address, was, now = words[0].split(":")
+            self.assertRegex(address, r"^[0-9a-f]+$")
+            self.assertEqual(len(bytes.fromhex(was)), len(bytes.fromhex(now)))
+            self.assertNotEqual(was, now)   # next_count bumps the counter
 
     def test_the_forms_are_the_other_lanes(self):
         unit, nodes = modelled.load("clang", list(lift.DIALECT), "tests/c/globals.c", str(ROOT))

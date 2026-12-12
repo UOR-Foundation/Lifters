@@ -18,6 +18,7 @@ from __future__ import annotations
 import codecs
 import json
 import os
+import pathlib
 import re
 import shlex
 import subprocess
@@ -35,7 +36,7 @@ class Refused(Exception):
 
 def read_command(path):
     """The compiler, its flags and the source of a kbuild `.NAME.o.cmd` file (or any file holding one compile command)."""
-    text = open(path, encoding="utf-8", errors="replace").read()
+    text = pathlib.Path(path).read_text(encoding="utf-8", errors="replace")
     m = re.search(r"^(?:saved)?cmd_\S+\s*:=\s*(.*)$", text, re.M)
     tokens = shlex.split(m.group(1) if m else text.strip().splitlines()[0])
     for stop in (";", "&&", "||", "|"):
