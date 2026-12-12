@@ -199,10 +199,13 @@ from those records, as the other lane's driver answers them.
 
 On `tests/c/memory.c`: 14 of 14 functions emitted; 325 calls agree, 0 differ, 11 no claim. On `tests/c/calls.c`: 6 of 6 emitted, 144 calls agree, 0 differ; swapped arguments, a stale
 memory after a call and a trapped callee taken as returning are each seen as differ.
-On `tests/c/frame.c`: 9 of 9 emitted, 201 calls agree, 0 differ, 15 no claim (reads before a write).
-A pointer a callee is given into the caller's frame is recorded as the bytes behind it (`*HEX`), and
-what the callee leaves there as `aK+off=hex`; the model's call is matched by those bytes at its own
-argument and given those writes, as the other lane's driver does. The span recorded is one object
-of the pointed-at type; a byte or void pointer claims no span, so such a call is no claim. This is
+On `tests/c/frame.c`: 13 of 13 emitted, 273 calls agree, 0 differ, 39 no claim (reads before a write,
+and an out-array the caller never wrote). A pointer a callee is given into the caller's frame is
+recorded as the bytes behind it (`*HEX`), and what the callee leaves there as `aK+off=hex`; the
+model's call is matched by those bytes at its own argument and given those writes, as the other
+lane's driver does. The span runs from the pointer to the end of the local object the call site took
+it from, so an array passed as a pointer and a byte pointer into a local are covered; where the call
+site names no local, it is one object of the pointed-at type, and a byte or void pointer then claims
+nothing. A span holding a byte the model never wrote is no claim. This is
 not yet a row of the register of claims in `model/ids.toml`, and no emitted text has been through
 `lexlean check`.

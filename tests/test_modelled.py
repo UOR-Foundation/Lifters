@@ -107,7 +107,7 @@ class Frame(unittest.TestCase):
         return modelled.emit(self.unit, self.nodes[name])[1]
 
     def test_every_function_of_the_frame_fixture_is_emitted(self):
-        self.assertEqual(len(self.nodes), 9)
+        self.assertEqual(len(self.nodes), 13)
         for name in self.nodes:
             self.text(name)
 
@@ -198,6 +198,8 @@ class Agree(unittest.TestCase):
             self.assertEqual(rows[name]["agree"], 24, name)
         self.assertGreater(rows["half_set"]["no_claim"], 0)    # a[1] read before it is set
         self.assertEqual(rows["twice"]["agree"], 24)          # a callee given the frame's address: matched by the bytes behind it
+        self.assertEqual(rows["byte_buffer"]["agree"], 24)    # a byte pointer into a local array: spanned to the array's end
+        self.assertEqual(rows["sum_filled"]["no_claim"], 24)  # an out-array never written by the caller: nothing to match by
 
     def test_a_callee_writing_into_the_frame_is_recorded_and_replayed(self):
         import re
@@ -210,6 +212,15 @@ class Agree(unittest.TestCase):
         rows = {r["name"]: r for r in agree.check("tests/c/frame.c", str(ROOT), change=elsewhere)}
         self.assertEqual(rows["twice"]["agree"], 0)
         self.assertGreater(rows["twice"]["differ"] + rows["twice"]["no_claim"], 0)
+
+    def test_the_span_runs_to_the_end_of_the_callers_object(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            agree.check("tests/c/frame.c", str(ROOT), calls=tmp)
+            words = [w for w in (pathlib.Path(tmp) / "byte_buffer.calls").read_text().split() if w.startswith("imp:put_bytes:")]
+            self.assertTrue(words and all(w.split(":")[3].startswith("*01020304,") for w in words))   # all 4 bytes, from a char pointer
+            words = [w for w in (pathlib.Path(tmp) / "sum_filled.calls").read_text().split() if w.startswith("imp:fill_three:")]
+            self.assertTrue(words and all(len(w.split(":")[3].split(",")[0]) == 1 + 24 for w in words))   # int a[3]: 12 bytes, not 4
 
     def test_planted_defects_in_frames_are_seen(self):
         import re

@@ -79,3 +79,32 @@ int half_set(int c)
 	a[0] = c;
 	return a[c & 1];
 }
+
+static void fill_three(int *out, int v)
+{
+	out[0] = v;
+	out[1] = v + 1;
+	out[2] = v + 2;
+}
+
+int sum_filled(int v)
+{
+	int a[3];
+
+	fill_three(a, v);
+	return a[0] + a[1] + a[2];
+}
+
+static void put_bytes(unsigned char *p, unsigned char c)
+{
+	p[0] = c;
+	p[3] = c ^ 0x5a;
+}
+
+unsigned int byte_buffer(unsigned char c)
+{
+	unsigned char b[4] = { 1, 2, 3, 4 };
+
+	put_bytes(b, c);
+	return b[0] + b[1] + b[2] + b[3];
+}

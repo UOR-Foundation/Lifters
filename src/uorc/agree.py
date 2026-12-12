@@ -67,6 +67,10 @@ def imports_for(records, registers, boundaries):
                 if isinstance(want, bytes):   # matched by the bytes at the model's own argument, never by its value
                     return all(memory.get(got + i) == b for i, b in enumerate(want))
                 return want == got
+            # a recorded span holding a byte the model never wrote: nothing to match it by, so no claim, never a mismatch
+            if any(r.sym == sym and any(isinstance(r.args[k], bytes) and any((args[k] + i) not in memory for i in range(len(r.args[k])))
+                                        for k in range(count)) for r in records):
+                return ("Option.none",)
             for r in records:
                 if r.sym == sym and all(same(r.args[k], args[k]) for k in range(count)):
                     after = dict(memory)
@@ -104,7 +108,16 @@ def recorders(unit, functions, emitted, source):
             if why:
                 cannot[node["name"]] = why
                 continue
-            edits.append((begin["offset"], begin["tokLen"], f"uorc_rec_{name}".encode()))
+            local = {n2["id"]: n2 for n2 in modelled.walk(node) if n2["kind"] in ("VarDecl", "ParmVarDecl")
+                     and n2.get("storageClass") not in ("static", "extern")}
+            spans = []
+            for k, a in enumerate(n["inner"][1:]):   # the local object each pointer argument is taken from: the span runs to its end
+                refs = {r["referencedDecl"]["id"]: r["referencedDecl"]["name"] for r in modelled.walk(a)
+                        if r["kind"] == "DeclRefExpr" and r["referencedDecl"]["id"] in local}
+                if len(refs) == 1 and "*" in a["type"]["qualType"]:
+                    obj = next(iter(refs.values()))
+                    spans.append(f"uorc_span({k}, (const unsigned char *)&({obj}), sizeof({obj}))")
+            edits.append((begin["offset"], begin["tokLen"], (f"({', '.join(spans + [f'uorc_rec_{name}'])})" if spans else f"uorc_rec_{name}").encode()))
             wanted[name] = decl
             edits.append((node["range"]["begin"]["offset"], 0, f"static __typeof__({name}) uorc_rec_{name};\n".encode()))
     for at, length, text in sorted(set(edits), key=lambda e: (-e[0], -e[1])):
@@ -130,19 +143,22 @@ def recorders(unit, functions, emitted, source):
             except modelled.Refuse:
                 size = None
             if size and t.to.split()[-1] in ("void", "char"):
-                size = None   # a byte pointer may reach any length: no size is claimed
+                size = None   # a byte pointer may reach any length: one object of its type claims nothing
+            # the span: to the end of the local object the caller took the pointer from, when the call site said which;
+            # else one object of the pointed-at type; else none, and the record is outside
             before.append(f"const unsigned char *p{i} = (const unsigned char *)a{i}; int f{i} = a{i} && !uorc_in_arena(p{i});"
-                          + (f" unsigned char b{i}[{size}]; if (f{i}) for (int k = 0; k < {size}; k++) b{i}[k] = p{i}[k];" if size else ""))
-            shown.append(f'if (f{i}) {{ printf("{sep}*"); ' + (f"for (int k = 0; k < {size}; k++) printf(\"%02x\", b{i}[k]); }}" if size else 'uorc_lost = 1; }')
-                         + f' else printf("{sep}%llx", (unsigned long long)(unsigned long)a{i});')
-            if size:
-                after.append(f"if (f{i}) uorc_ptr_writes({i}, b{i}, p{i}, {size});")
+                          f" int n{i} = uorc_span_of({i}, p{i}, {size or 0}); unsigned char b{i}[{modelled.STACK_LIMIT}];"
+                          f" if (f{i}) for (int k = 0; k < n{i}; k++) b{i}[k] = ((const volatile unsigned char *)p{i})[k];")   # volatile: an object never written is still read as it lies
+            shown.append(f'if (f{i}) {{ if (!n{i}) uorc_lost = 1; else {{ printf("{sep}*"); for (int k = 0; k < n{i}; k++) printf("%02x", b{i}[k]); }} }}'
+                         f' else printf("{sep}%llx", (unsigned long long)(unsigned long)a{i});')
+            after.append(f"if (f{i} && n{i}) uorc_ptr_writes({i}, b{i}, p{i}, n{i});")
         shown += [f'printf(",0");' for _ in range(6 - len(parms))]
         parts.append(f"""static {result['c_type']} uorc_rec_{name}({formals})
 {{
 	unsigned char was[{SLOTS * ARENA}];
 	for (int i = 0; i < {SLOTS * ARENA}; i++) was[i] = uorc_arena[0][i];
 	{' '.join(before)}
+	uorc_span_clear();
 	{keep}{name}({actuals});
 	uorc_lost = 0;
 	printf("imp:{name}:real:");
@@ -209,6 +225,25 @@ static unsigned char uorc_arena[{SLOTS}][{ARENA}] __attribute__((aligned(16)));
 static unsigned long long uorc_r;
 static int uorc_slot_reg[{SLOTS}] = {{{", ".join(["-1"] * SLOTS)}}};
 static int uorc_sep, uorc_lost;
+static const unsigned char *uorc_lo[6];
+static unsigned long uorc_n[6];
+static int uorc_span(int k, const unsigned char *lo, unsigned long n)
+{{
+	uorc_lo[k] = lo; uorc_n[k] = n;
+	return 0;
+}}
+static void uorc_span_clear(void)
+{{
+	for (int k = 0; k < 6; k++) uorc_lo[k] = 0;
+}}
+static int uorc_span_of(int k, const unsigned char *p, int fallback)
+{{
+	if (uorc_lo[k] && p >= uorc_lo[k] && p < uorc_lo[k] + uorc_n[k]) {{
+		unsigned long n = uorc_lo[k] + uorc_n[k] - p;
+		return n > {modelled.STACK_LIMIT} ? 0 : (int)n;
+	}}
+	return fallback;
+}}
 static int uorc_in_arena(const unsigned char *p)
 {{
 	return p >= uorc_arena[0] && p < uorc_arena[0] + {SLOTS * ARENA};
@@ -224,7 +259,7 @@ static void uorc_writes(const unsigned char *was)
 		while (i < (slot + 1) * {ARENA} && uorc_arena[0][i] != was[i]) printf("%02x", uorc_arena[0][i++]);
 	}}
 }}
-static void uorc_ptr_writes(int k, const unsigned char *was, const unsigned char *now, int n)
+static void uorc_ptr_writes(int k, const unsigned char *was, const volatile unsigned char *now, int n)
 {{
 	for (int i = 0; i < n; ) {{
 		if (now[i] == was[i]) {{ i++; continue; }}
@@ -260,7 +295,8 @@ static int uorc_child(void)
 int main(void)
 {{
 """.encode() + "\n".join(lines).encode() + b"\n\treturn 0;\n}\n"
-    harness = b"#define main uorc_original_main\n#line 1 \"original.c\"\n" + source + driver
+    harness = (b"#define main uorc_original_main\nstatic int uorc_span(int, const unsigned char *, unsigned long);\n"
+               b"#line 1 \"original.c\"\n" + source + driver)
     script = f"f=$(mktemp) && {lift.clang()} {' '.join(lift.DIALECT)} -O2 -w -x c - -o \"$f\" && \"$f\"; r=$?; rm -f \"$f\"; exit $r"
     for attempt in range(4):
         r = lift.shell(script, harness)
