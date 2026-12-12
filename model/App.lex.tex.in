@@ -10,6 +10,7 @@
 \importmodule{Instances}
 \importmodule{Floats}
 \importmodule{Dynamic}
+\importmodule{Tries}
 \title{Text application model}
 \begin{semanticmodule}
 definition{

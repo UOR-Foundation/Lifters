@@ -32,6 +32,9 @@ What the lift cannot type is a PyValue: untyped parameters, unmodelled annotatio
 x.name on a PyValue reads the field of that name. A PyValue beside a plain type is read as that type, and the vectors
 refuse the function where CPython answered another. A field read no answered input reaches is refused.
 
+The lift has no model of raising: a try is its body and its else, an input on which CPython ran an except clause is no
+vector, and a try with finally is refused.
+
 A loop is lifted only when it is bounded. A for over a list, a dict, a str, items(), keys(), values(),
 enumerate() or range() becomes a definition that recurses structurally over the iterated value and
 carries the names the body changes in a record; break, continue and return inside it are flags of
@@ -74,6 +77,8 @@ IS_OPAQUE = "an instance is opaque: it is held, counted, keyed and tested agains
 PLAIN = "a parameter or field with no type the lift models is held as a PyValue and sampled from plain values only"
 ATTR = ("x.name on a value the lift holds as a PyValue reads the field of that name: the vectors sample objects as dicts whose keys "
         "are their fields, and a missing field answers None where Python raises AttributeError")
+TRY = ("a try is lifted as its body and its else: where the body raises, Python runs the except clause, and the lift answers "
+       "as if nothing raised; inputs on which CPython ran an except clause are not vectors")
 NUMBER = ("a PyValue ordered against a number, or added to a str or an int, is read as that type; on another type Python raises, "
           "where this answers")
 SAMPLED_PLAIN = "instances of the project's classes are opaque to the lift, and the vectors sample them as plain values"
@@ -163,6 +168,7 @@ class Fn:
         self.divergence = set()
         self.helpers, self.loops, self.hints = [], 0, {}
         self.sampled, self.attr_lines = set(), set()
+        self.handlers = []
 
 
 # ---------------------------------------------------------------- types
@@ -853,6 +859,14 @@ class Lifter:
             b, tb = self.block(s.orelse if ends(s.orelse) else s.orelse + rest, env)
             a, b, ta = merge(a, ta, b, tb)
             return f"(if {self.truth(c, tc)} then {a} else {b})", ta
+        if isinstance(s, ast.Try):
+            # The lift has no model of raising: a try is its body, then its else. An input on which CPython ran an except
+            # clause is no vector, as an input CPython raised on is none, and the register says so.
+            if s.finalbody:
+                raise Refuse("form", "form outside the lift: try with finally")
+            self.fn.handlers += [(h.lineno, h.body[0].lineno) for h in s.handlers]
+            self.fn.divergence.add(TRY)
+            return self.block(s.body if ends(s.body) else s.body + s.orelse + rest, env)
         kind = type(s).__name__
         if kind == "AsyncFor":
             raise Refuse("form", f"form outside the lift: {kind.lower()} loop")
@@ -1193,6 +1207,8 @@ def ends(stmts):
         return True
     if isinstance(last, ast.If):
         return ends(last.body) and ends(last.orelse)
+    if isinstance(last, ast.Try):
+        return ends(last.body + last.orelse)
     return False
 
 
@@ -1356,6 +1372,10 @@ def as_fields(v):
     return v
 
 
+# The exception classes an except clause may name; nothing raises one but what the function itself runs.
+EXCEPTIONS = {n: v for n, v in vars(__import__("builtins")).items() if isinstance(v, type) and issubclass(v, BaseException)}
+
+
 def run_untraced(fn, lifted, args, reached=None):
     import builtins
     args = as_fields(args)
@@ -1366,7 +1386,7 @@ def run_untraced(fn, lifted, args, reached=None):
         return value
     ns = {"__builtins__": {"abs": abs, "min": min, "max": max, "int": int, "bool": bool, "str": str, "len": len, "range": range, "enumerate": enumerate,
                            "staticmethod": staticmethod, "classmethod": classmethod, "property": property, "float": float, "round": round, "__build_class__": builtins.__build_class__,
-                           "__name__": "lifted"}, "__name__": "lifted", "__hit__": hit}
+                           "__name__": "lifted", **EXCEPTIONS}, "__name__": "lifted", "__hit__": hit}
     seen, order = set(), []
 
     def need(f):
@@ -1598,6 +1618,8 @@ def lift_tree(root, vectors=8, excluded=None):
                     break
                 except Exception:
                     continue
+                if any(a in ran or b in ran for a, b in fn.handlers):
+                    continue
                 if fn.mutates:
                     if any((not holds(r[f])) if t in PV else type_of(r[f]) != t for f, t in fn.state["fields"].items()):
                         bad = "type outside the lift: a field left with another type"
@@ -1618,7 +1640,7 @@ def lift_tree(root, vectors=8, excluded=None):
             if vecs and not bad and unread:
                 bad = f"vectors: no sampled input CPython answered reaches the field read at line {unread[0]}"
             if bad or not vecs:
-                verdict[fn] = {"kind": "residue", "reason": "type" if bad and bad.startswith("type") else "vectors", "detail": bad or "vectors: CPython raised on every sampled input"}
+                verdict[fn] = {"kind": "residue", "reason": "type" if bad and bad.startswith("type") else "vectors", "detail": bad or ("vectors: CPython raised, or ran an except clause, on every sampled input" if fn.handlers else "vectors: CPython raised on every sampled input")}
                 del lifted[key]
             else:
                 fn.vectors = vecs

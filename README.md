@@ -44,6 +44,7 @@ npx prism-code build                  # writes app/.prism/build/uopython.holo an
 | Instances | `model/instances.py`, `app/src/Instances.lex.tex`, `model/instances.frontier.toml` | Instances of the project's own classes as opaque values: held, counted, keyed, indexed, iterated and tested against `None` (`UP-14`); two methods that compare one or take its truth, recorded as refused. |
 | Floats | `model/floats.py`, `app/src/Floats.lex.tex`, `model/floats.frontier.toml` | Float arithmetic, comparison, rounding and a dataclass that holds floats, each float answer checked to be CPython's double bit for bit (`UP-16`); one function that takes the str of a float, recorded as refused. |
 | Dynamic values | `model/dynamic.py`, `app/src/Dynamic.lex.tex`, `model/dynamic.frontier.toml` | Untyped parameters, fields of no modelled type, fields read from objects and from objects inside them, and PyValues read as the plain type around them (`UP-17`); one field read on an int, recorded as refused. |
+| Try | `model/tries.py`, `app/src/Tries.lex.tex`, `model/tries.frontier.toml` | `try` and `except` lifted as the body and its `else`: a body that returns, one that assigns, an `else` clause and a `try` in a loop (`UP-18`); a `try` with `finally`, recorded as refused. |
 | Self-lift | `app/src/Lifted.lex.tex` | The lift applied to UOPython's own source (`UP-09`). |
 
 ## The route table
@@ -106,6 +107,12 @@ function when CPython answered another. A field read that no answered input
 reaches is refused, as a loop no input enters is. Each lifted row that relies
 on any of this says so in its divergence.
 
+The lift has no model of raising, so a `try` is lifted as its body and its
+`else` (`UP-18`). An input on which CPython ran an `except` clause is not a
+vector, as an input CPython raised on is not one; every lifted row with a
+`try` says that it answers as if nothing raised. A `try` with `finally` is
+refused.
+
 A loop is lifted only when it is bounded (`UP-12`). A `for` over a list, a
 dict, a str, `items()`, `keys()`, `values()`, `enumerate()` or `range()`
 becomes a definition that recurses structurally over the iterated value and
@@ -131,6 +138,8 @@ Measured, not claimed:
   kernel-checked; the other takes the str of a float.
 - **The dynamic-value fixture:** 10 of 11 functions lifted, 66 CPython
   vectors, all kernel-checked; the other reads a field of an int.
+- **The try fixture:** 5 of 6 functions lifted, 24 CPython vectors, all
+  kernel-checked; the other has a `finally` clause.
 - **The instance fixture:** 10 of 12 methods lifted, 80 CPython vectors, all
   kernel-checked; the other two compare an instance or take its truth.
 - **The class fixture:** 11 of 13 methods lifted, 88 CPython vectors, all

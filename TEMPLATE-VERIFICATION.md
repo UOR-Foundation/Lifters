@@ -64,3 +64,5 @@ with no violation.
 | R3 | the lifted `nested` reads `event.name` in place of `event.source.name` | `proof.rejected` on 1 vector (`UP-17`) |
 | R3 | the lifted `label` tests `nulls >= 0` in place of `nulls > 0` | `proof.rejected` on 4 vectors (`UP-17`) |
 | R3 | `PyValue.num` reads every int as zero | `proof.rejected` on 3 vectors of `label` (`UP-17`) |
+| R3 | the lift drops the `else` clause of a `try` | `proof.rejected` on 1 vector of `parse_level`, the input "high" (`UP-18`) |
+| R3 | the lifted `first` (`model/tries.py`) appends "?" in place of "!" | `proof.rejected`; all 4 of its vector theorems unproved (`UP-18`) |
