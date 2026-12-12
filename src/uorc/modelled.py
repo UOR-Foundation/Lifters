@@ -21,7 +21,7 @@ import re
 NONE = "(ctor Option.none [Ran])"
 TRAPPED = "(ctor Option.some [Ran] (ctor Ran.trapped))"
 IMPORTS = "(Map UInt64 (Fn ((Map UInt64 UInt8)) (Fn (UInt64) (Fn (UInt64) (Fn (UInt64) (Fn (UInt64) (Fn (UInt64) (Fn (UInt64) (Option Ran)))))))))"
-STACK_BASE, STACK_LIMIT = 0x200000000000, 4096   # the other lane's: a frame at an address made up per unit, never reused
+STACK_BASE, STACK_LIMIT = 0x200000000000, 4096   # the other lane's: frames at addresses made up per unit, never the same twice
 FRAMED = {}       # definition name -> True when it keeps objects in a frame: a callee could write there unseen by a recording
 BOUNDARIES = {}   # definition name -> [(symbol, argument count, variadic)]: the calls it makes, each answered by the imports map
 
@@ -88,7 +88,13 @@ class Unit:
 
     def __init__(self, types, layouts, enums=None, constants=None):
         self.types, self.layouts, self.absent = types, layouts, set()
+        self.next_stack = STACK_BASE   # + (unit << 26) when a module holds several units: see at()
         self.enums, self.constants = ({} if enums is None else enums), ({} if constants is None else constants)
+
+    def at(self, unit):
+        """Place this unit's frames in the stretch the other lane gives unit number `unit`."""
+        self.next_stack = STACK_BASE + (unit << 26)
+        return self
 
     def type(self, t):
         s = t if isinstance(t, str) else (t.get("desugaredQualType") or t["qualType"])
@@ -197,14 +203,15 @@ class Function:
         self.parms = [n for n in node.get("inner", []) if n.get("kind") == "ParmVarDecl"]
         self.body = next(n for n in node["inner"] if n.get("kind") == "CompoundStmt")
         self.result = unit.type(unit.types.result(node["type"]["qualType"])["c_type"])
-        self.size, self.boundaries, self.frame, self.next_stack = 0, set(), {}, STACK_BASE
+        self.size, self.boundaries, self.frame = 0, set(), {}
 
     def slot(self, size):
-        """A place in the frame, at an address made up as the other lane makes it: 16-aligned, 16 bytes apart."""
-        spot = self.next_stack
-        self.next_stack += -(-max(size, 1) // 16) * 16 + 16
-        if self.next_stack - STACK_BASE > STACK_LIMIT * 4:
+        """A place in the frame, at an address made up as the other lane's Space.stack makes it: 16-aligned, 16 bytes
+        apart, and drawn from one counter for the whole unit, so no two functions' frames meet."""
+        if size > STACK_LIMIT:
             raise Refuse("stack memory over 4096 bytes")
+        spot = self.unit.next_stack
+        self.unit.next_stack += -(-max(size, 1) // 16) * 16 + 16
         return spot
 
     def initialize(self, address, t, init, cx):

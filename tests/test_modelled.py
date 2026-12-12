@@ -112,10 +112,26 @@ class Frame(unittest.TestCase):
             self.text(name)
 
     def test_the_frame_is_at_the_other_lanes_addresses(self):
-        base = modelled.STACK_BASE
-        self.assertIn(f"(kFill memory ({base} : UInt64) (0 : UInt8) (16 : Nat))", self.text("pick3"))
-        self.assertIn(f"(kStore4 memory ({base} : UInt64) ", self.text("bump_parameter"))   # the parameter copied in first
-        self.assertIn(f"(kAdd ({base} : UInt64) (4 : UInt64))", self.text("swap_sum"))      # member b of a local struct
+        import re
+        unit, functions = modelled.load("clang", list(lift.DIALECT), "tests/c/frame.c", str(ROOT))
+        texts = {f["name"]: modelled.emit(unit.at(0) if f is functions[0] else unit, f)[1] for f in functions}
+        slots = [int(a) for a in re.findall(r"\((\d+) : UInt64\)", "".join(texts.values())) if modelled.STACK_BASE <= int(a) < modelled.STACK_BASE + (1 << 26)]
+        self.assertEqual(min(slots), modelled.STACK_BASE)
+        fills = [int(a) for a in __import__("re").findall(r"\(kFill memory \((\d+) : UInt64\)", "".join(texts.values()))]
+        self.assertTrue(fills and all(a % 16 == 0 for a in fills))   # each object starts 16-aligned; its members lie inside it
+        self.assertRegex(texts["pick3"], r"\(kFill memory \(\d+ : UInt64\) \(0 : UInt8\) \(16 : Nat\)\)")
+        self.assertRegex(texts["bump_parameter"], r"(?s)^.*body: \(let v1 : UInt64 := \(prim bit_and r0 .*\(match \(kStore4 memory \(\d+ : UInt64\) v1\)")
+        self.assertRegex(texts["swap_sum"], r"\(kAdd \(\d+ : UInt64\) \(4 : UInt64\)\)")      # member b of a local struct
+
+    def test_no_two_functions_of_a_unit_share_a_frame(self):
+        import re
+        unit, functions = modelled.load("clang", list(lift.DIALECT), "tests/c/frame.c", str(ROOT))
+        owners = {}
+        for f in functions:
+            for a in set(re.findall(r"\(kFill memory \((\d+) : UInt64\)|kStore\d \w+ \((\d+) : UInt64\)", modelled.emit(unit, f)[1])):
+                for spot in filter(None, a):
+                    self.assertIn(owners.setdefault(spot, f["name"]), (f["name"],))
+        self.assertEqual(modelled.load("clang", list(lift.DIALECT), "tests/c/frame.c", str(ROOT))[0].at(2).next_stack, modelled.STACK_BASE + (2 << 26))
 
     def test_a_frame_that_a_callee_could_reach_is_marked(self):
         self.text("twice")
@@ -184,13 +200,13 @@ class Agree(unittest.TestCase):
         self.assertEqual(rows["twice"]["no_claim"], 24)       # a callee given the frame's address: not checked here
 
     def test_planted_defects_in_frames_are_seen(self):
-        base = modelled.STACK_BASE
+        import re
 
         def unfilled(text):   # the zero fill of {0} left out: the model would read missing bytes, never a wrong one
-            return text.replace(f"(kFill memory ({base} : UInt64) (0 : UInt8) (32 : Nat))", "(ctor Option.some [(Map UInt64 UInt8)] memory)") if "k_zeroed_u0" in text else text
+            return re.sub(r"\(kFill memory \(\d+ : UInt64\) \(0 : UInt8\) \(32 : Nat\)\)", "(ctor Option.some [(Map UInt64 UInt8)] memory)", text) if "k_zeroed_u0" in text else text
 
         def member(text):     # member b of a local struct read at member a's offset
-            return text.replace(f"(kAdd ({base} : UInt64) (4 : UInt64))", f"({base} : UInt64)") if "k_pair_first_u0" in text else text
+            return re.sub(r"\(kAdd (\(\d+ : UInt64\)) \(4 : UInt64\)\)", r"\1", text) if "k_pair_first_u0" in text else text
         rows = {r["name"]: r for r in agree.check("tests/c/frame.c", str(ROOT), change=unfilled)}
         self.assertEqual((rows["zeroed"]["agree"], rows["zeroed"]["differ"]), (0, 0))   # the defect shows as no claim on every call
         rows = {r["name"]: r for r in agree.check("tests/c/frame.c", str(ROOT), change=member)}
