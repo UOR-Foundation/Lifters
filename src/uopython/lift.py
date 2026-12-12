@@ -35,6 +35,9 @@ refuse the function where CPython answered another. A field read no answered inp
 The lift has no model of raising: a try is its body and its else, an input on which CPython ran an except clause is no
 vector, and a try with finally is refused.
 
+Log lines are outputs: a function whose only effect is logger.<level>(message) and print lifts as its value and, beside it,
+its log, the lines CPython's run recorded, in order.
+
 A loop is lifted only when it is bounded. A for over a list, a dict, a str, items(), keys(), values(),
 enumerate() or range() becomes a definition that recurses structurally over the iterated value and
 carries the names the body changes in a record; break, continue and return inside it are flags of
@@ -88,6 +91,64 @@ class Refuse(Exception):
     def __init__(self, reason, detail):
         super().__init__(detail)
         self.reason, self.detail = reason, detail
+
+
+LOGGERS = {"logger", "log", "logging"}
+LEVELS = {"debug", "info", "warning", "warn", "error", "critical", "exception"}
+LOG = ("each log and print statement is an output (io-log): the function's log definition answers, in order, [level, message] for "
+       "each log call and [\"print\", values...] for each print, as CPython called them; formatting and where the lines go are the host's")
+
+
+def log_call(st):
+    """True when statement st is a log line the lift takes as an output: logger.info(message) or print(values)."""
+    if not (isinstance(st, ast.Expr) and isinstance(st.value, ast.Call)) or st.value.keywords:
+        return False
+    c = st.value
+    if isinstance(c.func, ast.Name) and c.func.id == "print":
+        return not any(isinstance(a, ast.Starred) for a in c.args)
+    return (isinstance(c.func, ast.Attribute) and isinstance(c.func.value, ast.Name) and c.func.value.id in LOGGERS
+            and c.func.attr in LEVELS and len(c.args) == 1 and not isinstance(c.args[0], ast.Starred))
+
+
+def log_split(node):
+    """A function whose only effect is log lines, as two functions: its value with the lines removed, and its log, which
+    gathers each line into a list and returns it. None when the function has another effect, names a logger otherwise,
+    or changes its instance's fields."""
+    lines = [st for st in ast.walk(node) if isinstance(st, ast.stmt) and log_call(st)]
+    if not lines:
+        return None
+    inside = {id(n) for st in lines for n in ast.walk(st.value.func)}
+    if any(isinstance(n, ast.Name) and n.id in LOGGERS | {"print"} and id(n) not in inside for n in ast.walk(node)):
+        return None
+    receiver = node.args.args[0].arg if node.args.args else None
+    if any(isinstance(n, ast.Attribute) and isinstance(n.ctx, ast.Store) and isinstance(n.value, ast.Name) and n.value.id == receiver
+           for n in ast.walk(node)):
+        return None
+
+    class Quiet(ast.NodeTransformer):
+        def visit_Expr(self, st):
+            return ast.copy_location(ast.Pass(), st) if log_call(st) else st
+
+    class Gather(ast.NodeTransformer):
+        def visit_Expr(self, st):
+            if not log_call(st):
+                return st
+            c = st.value
+            head = "print" if isinstance(c.func, ast.Name) else c.func.attr
+            line = ast.List(elts=[ast.Constant(head)] + list(c.args), ctx=ast.Load())
+            call = ast.Call(func=ast.Attribute(value=ast.Name(id="uplog__", ctx=ast.Load()), attr="append", ctx=ast.Load()), args=[line], keywords=[])
+            return ast.copy_location(ast.Expr(value=call), st)
+
+        def visit_Return(self, st):
+            return ast.copy_location(ast.Return(value=ast.Name(id="uplog__", ctx=ast.Load())), st)
+    quiet = Quiet().visit(copy.deepcopy(node))
+    gather = Gather().visit(copy.deepcopy(node))
+    gather.name, gather.returns = node.name + "__log", None
+    start = ast.Assign(targets=[ast.Name(id="uplog__", ctx=ast.Store())], value=ast.List(elts=[], ctx=ast.Load()))
+    gather.body = [ast.copy_location(start, node.body[0])] + gather.body
+    if not ends(gather.body):
+        gather.body.append(ast.copy_location(ast.Return(value=ast.Name(id="uplog__", ctx=ast.Load())), node.body[-1]))
+    return ast.fix_missing_locations(quiet), ast.fix_missing_locations(gather)
 
 
 def names_in(node):
@@ -435,6 +496,8 @@ class Lifter:
                 return self.read(env["__state__"][e.attr])
             getter = self.lifted.get(f"{self.fn.cls}.{e.attr}")
             if getter and getter.decorator == "property":
+                if getattr(getter, "logs", False):
+                    raise Refuse("call", "call outside the lift: a call of a function that logs, whose lines the caller's log would not carry")
                 self.fn.callees.add(getter.key)
                 return self.call_text(getter.key, [], env), getter.rtype
             if self.fn.state:
@@ -688,6 +751,8 @@ class Lifter:
             return (f"(PyStr::ofInt {args[0][0]})" if args[0][1] == INT else args[0][0]), STR
         if f in self.lifted:
             g = self.lifted[f]
+            if getattr(g, "logs", False):
+                raise Refuse("call", "call outside the lift: a call of a function that logs, whose lines the caller's log would not carry")
             if len(args) != len(g.params):
                 raise Refuse("call", f"call outside the lift: {f} with defaults left out")
             texts = []
@@ -1386,7 +1451,19 @@ def run_untraced(fn, lifted, args, reached=None):
         return value
     ns = {"__builtins__": {"abs": abs, "min": min, "max": max, "int": int, "bool": bool, "str": str, "len": len, "range": range, "enumerate": enumerate,
                            "staticmethod": staticmethod, "classmethod": classmethod, "property": property, "float": float, "round": round, "__build_class__": builtins.__build_class__,
-                           "__name__": "lifted", **EXCEPTIONS}, "__name__": "lifted", "__hit__": hit}
+                           "__name__": "lifted", "print": lambda *a: said.append(["print", *copy.deepcopy(list(a))]), **EXCEPTIONS},
+          "__name__": "lifted", "__hit__": hit}
+    said = []
+
+    class Logger:
+        def __getattr__(self, level):
+            return lambda message: said.append([level, copy.deepcopy(message)])
+    ns.update({n: Logger() for n in LOGGERS})
+    r = run_body(fn, lifted, args, ns)
+    return said if getattr(fn, "logs_of", None) else r
+
+
+def run_body(fn, lifted, args, ns):
     seen, order = set(), []
 
     def need(f):
@@ -1399,7 +1476,8 @@ def run_untraced(fn, lifted, args, reached=None):
     need(fn)
 
     def plain(f):
-        return ast.FunctionDef(name=f.node.name, args=f.node.args, body=Marked().visit(copy.deepcopy(f.node)).body if f is fn else f.node.body,
+        src = getattr(f, "oracle", None) or f.node
+        return ast.FunctionDef(name=f.node.name, args=f.node.args, body=Marked().visit(copy.deepcopy(src)).body if f is fn else src.body,
                                decorator_list=[ast.Name(id=f.decorator, ctx=ast.Load())] if f.decorator else [],
                                returns=None, lineno=1, col_offset=0)
     body = [plain(f) for f in order if not f.cls]
@@ -1556,7 +1634,7 @@ def lift_tree(root, vectors=8, excluded=None):
     modules, classes, used, rows = collect(root)
     lifted_all = []
     for rel, fns in modules:
-        lifted, verdict = {}, {}
+        lifted, verdict, twins = {}, {}, []
         for fn, top in fns:
             q = f"{rel}::{fn.qual}"
             node = fn.node
@@ -1567,7 +1645,17 @@ def lift_tree(root, vectors=8, excluded=None):
                 effect = effect or ["Async effect: coroutine or generator"]
             if any(isinstance(n, (ast.Global, ast.Nonlocal)) for n in ast.walk(node)):
                 effect = effect or ["State effect: global or nonlocal"]
-            if foreign:
+            split = None
+            if effect and not foreign and top and q not in excluded and all(n in LOGGERS | {"print"} for n in seen if n in EFFECTS) \
+                    and not isinstance(node, ast.AsyncFunctionDef) and not any(isinstance(n, (ast.Await, ast.Yield, ast.YieldFrom, ast.Global, ast.Nonlocal)) for n in ast.walk(node)):
+                split = log_split(node)
+            if split:
+                # Its log lines are outputs: the function lifts as its value and, beside it, its log.
+                fn.oracle, fn.node, fn.logs = node, split[0], True
+                twin = Fn(rel, split[1], fn.qual + "__log", fn.cls)
+                twin.oracle, twin.logs_of = node, fn
+                twins.append((twin, top))
+            elif foreign:
                 verdict[fn] = {"kind": "foreign", "detail": f"uses {foreign[0]}, a library with no LexLean model"}
             elif effect:
                 verdict[fn] = {"kind": "effect", "effect": effect[0]}
@@ -1575,7 +1663,7 @@ def lift_tree(root, vectors=8, excluded=None):
                 verdict[fn] = {"kind": "residue", "reason": "signature", "detail": "signature outside the lift: nested function or class"}
             elif q in excluded:
                 verdict[fn] = {"kind": "residue", "reason": "kernel", "detail": excluded[q]}
-        pending = [fn for fn, _ in fns if fn not in verdict]
+        pending = [fn for fn, _ in fns if fn not in verdict] + [t for t, _ in twins]
         progress = True
         while progress:
             progress = False
@@ -1648,6 +1736,17 @@ def lift_tree(root, vectors=8, excluded=None):
                 fn.divergence |= fn.sampled
                 if fn.divergence:
                     verdict[fn]["divergence"] = "; ".join(sorted(fn.divergence)) + "; the vectors cover only inputs CPython answered"
+        for twin, _ in twins:
+            value = twin.logs_of
+            if value.key in lifted and twin.key in lifted:
+                verdict[value]["log"] = f"Lifted::{twin.lex}"
+                value.divergence |= twin.divergence | {LOG}
+                verdict[value]["divergence"] = "; ".join(sorted(value.divergence)) + "; the vectors cover only inputs CPython answered"
+            else:
+                lifted.pop(value.key, None)
+                lifted.pop(twin.key, None)
+                if verdict[value]["kind"] == "lifted":
+                    verdict[value] = {**verdict[twin], "detail": "log: " + verdict[twin]["detail"]}
         changed = True
         while changed:
             changed = False
@@ -1657,8 +1756,9 @@ def lift_tree(root, vectors=8, excluded=None):
                     del lifted[key]
                     changed = True
         for fn, _ in fns:
-            rows.append({"function": f"{rel}::{fn.qual}", "source": f"{rel}:{fn.node.lineno}",
-                         "question": f"{rel}::{fn.qual}\n{ast.dump(fn.node, include_attributes=False)}", **verdict[fn]})
+            node = getattr(fn, "oracle", None) or fn.node
+            rows.append({"function": f"{rel}::{fn.qual}", "source": f"{rel}:{node.lineno}",
+                         "question": f"{rel}::{fn.qual}\n{ast.dump(node, include_attributes=False)}", **verdict[fn]})
         lifted_all.extend(topo(lifted))
     return rows, lifted_all
 

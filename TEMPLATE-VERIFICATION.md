@@ -66,3 +66,4 @@ with no violation.
 | R3 | `PyValue.num` reads every int as zero | `proof.rejected` on 3 vectors of `label` (`UP-17`) |
 | R3 | the lift drops the `else` clause of a `try` | `proof.rejected` on 1 vector of `parse_level`, the input "high" (`UP-18`) |
 | R3 | the lifted `first` (`model/tries.py`) appends "?" in place of "!" | `proof.rejected`; all 4 of its vector theorems unproved (`UP-18`) |
+| R3 | the lift writes every log level as "info" | `proof.rejected` on the logs of `admit`, `tally` and `lookup` (`UP-19`) |
