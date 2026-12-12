@@ -63,22 +63,33 @@ def imports_for(records, registers, boundaries):
     out = {}
     for sym, count, _ in boundaries:
         def answer(memory, args, sym=sym, count=count):
-            def same(want, got):
-                if isinstance(want, bytes):   # matched by the bytes at the model's own argument, never by its value
-                    return all(memory.get(got + i) == b for i, b in enumerate(want))
-                return want == got
-            # a recorded span holding a byte the model never wrote: nothing to match it by, so no claim, never a mismatch
-            if any(r.sym == sym and any(isinstance(r.args[k], bytes) and any((args[k] + i) not in memory for i in range(len(r.args[k])))
-                                        for k in range(count)) for r in records):
-                return ("Option.none",)
-            for r in records:
-                if r.sym == sym and all(same(r.args[k], args[k]) for k in range(count)):
+            def match(r):
+                """same, other, or unknown: a span byte the model never wrote, with every present byte agreeing."""
+                unknown = False
+                for k in range(count):
+                    want, got = r.args[k], args[k]
+                    if not isinstance(want, bytes):
+                        if want != got:
+                            return "other"
+                        continue
+                    for i, b in enumerate(want):   # matched by the bytes at the model's own argument, never by its value
+                        have = memory.get(got + i)
+                        if have is None:
+                            unknown = True
+                        elif have != b:
+                            return "other"
+                return "unknown" if unknown else "same"
+            verdicts = [(r, match(r)) for r in records if r.sym == sym]
+            for r, v in verdicts:
+                if v == "same":
                     after = dict(memory)
                     for (kind, w), offset, data in r.writes:
                         start = (registers[w] if kind == "w" else args[w]) + offset
                         for i, b in enumerate(data):
                             after[start + i] = b
                     return ("Option.some", ("Ran.returned", after, r.ret))
+            if any(v == "unknown" for _, v in verdicts):
+                return ("Option.none",)   # as the other lane's answerOf (PR 247): not known, so no claim
             return ("Option.some", ("Ran.trapped",))
         out[modelled.import_id(sym)] = lambda m, answer=answer: lambda a: lambda b: lambda c: lambda d: lambda e: lambda f: answer(m, [a, b, c, d, e, f])
     return out
