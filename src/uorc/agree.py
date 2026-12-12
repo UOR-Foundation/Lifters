@@ -209,10 +209,14 @@ def samples(name, widths, pointers, n):
     return out
 
 
-def originals(source: bytes, plans, absent=(), recorded=""):
-    """Run every planned call of the compiled original. plans: (function node, result bits, [(c type, value or None)])."""
+def originals(source: bytes, plans, absent=(), recorded="", named=None, weak=()):
+    """Run every planned call of the compiled original. plans: (function node, result bits, [(c type, value or None)]).
+    named: per plan, the globals its model names [(parameter, symbol, internal, size, writable)]: each writable one is
+    filled with seeded bytes first, and each is shown after the call as g:ADDRESS:BEFORE:AFTER. weak: globals the file
+    declares and does not define, given storage here so it links."""
     lines = []
-    for seed, (node, bits, args) in enumerate(plans):
+    named = named or [[] for _ in plans]
+    for seed, ((node, bits, args), globals_) in enumerate(zip(plans, named)):
         slot, actual, mapping = 0, [], []
         for at, (c_type, value) in enumerate(args):
             if value is None:
@@ -223,7 +227,11 @@ def originals(source: bytes, plans, absent=(), recorded=""):
                 actual.append(f"({c_type}){value}ULL")
         call = f"uorc_f_{node['name']}({', '.join(actual)})"   # through a volatile pointer: the compiled body runs, nothing is folded
         result = f"uorc_r = (unsigned long long)({lift.UNSIGNED[bits]})({call});" if bits else f"{call}; uorc_r = 0;"
-        lines.append(f"\tif (uorc_child()) {{ uorc_fill({seed}); {' '.join(mapping)} {result} uorc_show(); }}")
+        before = " ".join(f"uorc_gfill((unsigned char *)&{sym}, {size}, {seed * 31 + k}, {int(writable)});"
+                          f" unsigned char uorc_g{k}[{size}]; for (int i = 0; i < {size}; i++) uorc_g{k}[i] = ((volatile unsigned char *)&{sym})[i];"
+                          for k, (_, sym, _, size, writable) in enumerate(globals_))
+        after = " ".join(f"uorc_gshow((const unsigned char *)&{sym}, uorc_g{k}, {size});" for k, (_, sym, _, size, _) in enumerate(globals_))
+        lines.append(f"\tif (uorc_child()) {{ uorc_fill({seed}); {before} {' '.join(mapping)} {result} {after} uorc_show(); }}")
     stubs = "".join(f'__asm__(".weak {n}\\n{n}: ud2");\n' for n in sorted(set(absent) - {"printf", "fflush", "fork", "waitpid", "_exit", "main"}))
     opaque = "".join(f"static __typeof__({n}) *volatile uorc_f_{n} = {n};\n" for n in sorted({node["name"] for node, _, _ in plans}))
     driver = f"""
@@ -281,6 +289,20 @@ static void uorc_ptr_writes(int k, const unsigned char *was, const volatile unsi
 		while (i < n && now[i] != was[i]) printf("%02x", now[i++]);
 	}}
 }}
+static void uorc_gfill(unsigned char *p, int n, unsigned seed, int writable)
+{{
+	unsigned x = seed * 2654435761u + 777u;
+	if (!writable) return;
+	for (int i = 0; i < n; i++) {{ x = x * 1103515245u + 12345u; ((volatile unsigned char *)p)[i] = (x >> 16) & 255; }}
+}}
+static void uorc_gshow(const unsigned char *p, const unsigned char *was, int n)
+{{
+	printf("g:%llx:", (unsigned long long)(unsigned long)p);
+	for (int i = 0; i < n; i++) printf("%02x", was[i]);
+	printf(":");
+	for (int i = 0; i < n; i++) printf("%02x", ((const volatile unsigned char *)p)[i]);
+	printf(" ");
+}}
 static void uorc_fill(unsigned seed)
 {{
 	unsigned x = seed * 2654435761u + 12345u;
@@ -308,8 +330,9 @@ static int uorc_child(void)
 int main(void)
 {{
 """.encode() + "\n".join(lines).encode() + b"\n\treturn 0;\n}\n"
+    storage = "".join(f"__attribute__((weak)) __typeof__({w}) {w};\n" for w in sorted(weak)).encode()
     harness = (b"#define main uorc_original_main\nstatic int uorc_span(int, const unsigned char *, unsigned long);\n"
-               b"#line 1 \"original.c\"\n" + source + driver)
+               b"#line 1 \"original.c\"\n" + source + b"\n" + storage + driver)
     script = f"f=$(mktemp) && {lift.clang()} {' '.join(lift.DIALECT)} -O2 -w -x c - -o \"$f\" && \"$f\"; r=$?; rm -f \"$f\"; exit $r"
     for attempt in range(4):
         r = lift.shell(script, harness)
@@ -320,11 +343,12 @@ int main(void)
     out = []
     for ln in r.stdout.decode().splitlines():
         words = ln.split()
-        imps, rest = [Imp(w) for w in words if w.startswith("imp:")], [w for w in words if not w.startswith("imp:")]
+        imps, rest = [Imp(w) for w in words if w.startswith("imp:")], [w for w in words if not w.startswith(("imp:", "g:"))]
+        shown = [(int(a, 16), bytes.fromhex(b), bytes.fromhex(c)) for _, a, b, c in (w.split(":") for w in words if w.startswith("g:"))]
         if len(rest) == 1 and rest[0].startswith("stopped:"):
             out.append((int(rest[0].split(":")[1]), []))   # the call ended the process: what it recorded before is lost with it
         elif len(rest) == 3:
-            out.append(((int(rest[0]), int(rest[1]), bytes.fromhex(rest[2])), imps))
+            out.append(((int(rest[0]), int(rest[1]), bytes.fromhex(rest[2]), shown), imps))
         else:
             return None
     if r.returncode != 0 or len(out) != len(plans):
@@ -332,13 +356,20 @@ int main(void)
     return out
 
 
-def judge(machine, name, registers, base, before, result, after, signal=None, records=()):
-    """agree, differ or no claim for one call, as the other lane's driver judges it."""
+def judge(machine, name, registers, base, before, result, after, signal=None, records=(), shown=()):
+    """agree, differ or no claim for one call, as the other lane's driver judges it. shown: each global the model names,
+    (address, bytes before, bytes after), in the order of its parameters."""
     if any(r.outside for r in records):
         return "no claim"   # a callee wrote where the recording keeps no window
-    memory = {base + i: b for i, b in enumerate(before)}
     boundaries = modelled.BOUNDARIES.get(name)
-    answer = machine.call(name, [memory, {}] + ([imports_for(records, registers, boundaries)] if boundaries else []) + [FUEL] + registers)
+    if shown and boundaries:
+        return "no claim"   # a callee may write a global, which the recording does not keep
+    if modelled.GLOBALS.get(name) and not shown:
+        return "no claim"   # the original stopped before its globals were shown
+    memory = {base + i: b for i, b in enumerate(before)}
+    for address, was, _ in shown:
+        memory.update({address + i: b for i, b in enumerate(was)})
+    answer = machine.call(name, [a for a, _, _ in shown] + [memory, {}] + ([imports_for(records, registers, boundaries)] if boundaries else []) + [FUEL] + registers)
     if answer[0] == "Option.none":
         return "no claim"
     ran = answer[1]
@@ -347,7 +378,10 @@ def judge(machine, name, registers, base, before, result, after, signal=None, re
     if ran[0] != "Ran.returned":
         return "differ"
     then, value = ran[1], ran[2]
+    if modelled.DATA_BASE <= value < modelled.STACK_BASE:
+        return "no claim"   # an address of constant data the model placed: the original's is elsewhere
     same = value == result and all(then.get(base + i) == b for i, b in enumerate(after))   # the arenas; a frame is the function's own
+    same = same and all(then.get(address + i) == b for address, _, now in shown for i, b in enumerate(now))
     return "agree" if same else "differ"
 
 
@@ -383,7 +417,9 @@ def check(source_path, cwd, vectors=24, change=None, calls=None):
             row["cause"] = "calls not recorded: " + cannot[row["name"]]
     kept = [(plan, owner) for plan, owner in zip(plans, owners) if plan[0]["name"] not in cannot]
     plans, owners = [p for p, _ in kept], [o for _, o in kept]
-    answers = originals(source, plans, unit.absent, recorded)   # a function the file only declares gets a body that traps, so the file links
+    named = [modelled.GLOBALS.get(name, []) for _, name in owners]
+    weak = {g["name"] for g in unit.globals.values() if g.get("storageClass") == "extern" and not g.get("init")}
+    answers = originals(source, plans, unit.absent, recorded, [[(p, sym, i, n, w) for p, sym, i, n, w in gl] for gl in named], weak)   # a function the file only declares gets a body that traps, so the file links
     if answers is None:
         raise RuntimeError("the compiled original did not finish the planned calls")
     machine = evaluate.Machine(evaluate.read_definitions(prelude_text(prelude) + "\n" + "\n".join(texts)))
@@ -392,14 +428,14 @@ def check(source_path, cwd, vectors=24, change=None, calls=None):
     base = next((a[0][1] for a in answers if isinstance(a[0], tuple)), 0)
     lines = {}
     for seed, ((node, bits, args), (row, name), (answer, records)) in enumerate(zip(plans, owners, answers)):
-        result, _, after = answer if isinstance(answer, tuple) else (None, None, None)   # a signal: the original trapped
+        result, _, after, shown = answer if isinstance(answer, tuple) else (None, None, None, [])   # a signal: the original trapped
         slot, registers = 0, []
         for _, value in args:
             registers.append(base + ARENA * slot if value is None else value)
             slot += value is None
         before = fill(seed)
         signal = None if isinstance(answer, tuple) else answer
-        row[judge(machine, name, registers, base, before, result, after, signal, records).replace(" ", "_")] += 1
+        row[judge(machine, name, registers, base, before, result, after, signal, records, shown).replace(" ", "_")] += 1
         lines.setdefault(node["name"], []).append(calls_line(registers, [v is None for _, v in args], base, before, result, after, answer, records))
     if calls:
         folder = pathlib.Path(calls)

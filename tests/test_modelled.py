@@ -65,7 +65,7 @@ class Emit(unittest.TestCase):
                 modelled.emit(unit, f)
             except modelled.Refuse as r:
                 causes[f["name"]] = r.cause
-        self.assertEqual(causes, {"count_call": "global variable", "half": "float",
+        self.assertEqual(causes, {"half": "float",
                                   "pair_sum": "struct or union value", "pick": "switch"})
 
 
@@ -327,6 +327,42 @@ class Expressions(unittest.TestCase):
         self.assertGreater(rows["bump"]["differ"], 0)
 
 
+@unittest.skipUnless(agree.tools(), "UORC_MODELLED does not name the other lane's prelude and evaluator")
+class Globals(unittest.TestCase):
+    """A global is memory at an address its own parameter gives, as the other lane names it; constant data the file
+    states is stored at an address made up for it before the body runs."""
+
+    def test_the_forms_are_the_other_lanes(self):
+        unit, nodes = modelled.load("clang", list(lift.DIALECT), "tests/c/globals.c", str(ROOT))
+        text = {n["name"]: modelled.emit(unit, n)[1] for n in nodes}
+        self.assertIn("parameters: [g_counter : UInt64, memory : ", text["next_count"])
+        self.assertIn("parameters: [g_seen_u0 : UInt64, memory : ", text["note"])   # a static global: named for its unit
+        self.assertNotIn("g_table", text["lookup"])                                 # constant data: placed, no parameter
+        self.assertRegex(text["lookup"], r"\(kStore8 memory \(\d+ : UInt64\) \(\d+ : UInt64\)\)")
+        self.assertEqual(modelled.GLOBALS["k_add_counter_u0"][0][:2], ("g_counter", "counter"))
+
+    def test_they_answer_as_the_compiled_originals_do(self):
+        rows = {r["name"]: r for r in agree.check("tests/c/globals.c", str(ROOT))}
+        self.assertEqual(sum(r["differ"] for r in rows.values()), 0)
+        for name in ("next_count", "note", "lookup", "first_char", "local_string", "add_counter"):
+            self.assertEqual(rows[name]["agree"], 24, name)
+        self.assertEqual(rows["name_of"]["no_claim"], 24)   # an address the model made up: the original's is elsewhere
+
+    def test_planted_defects_are_seen(self):
+        import re
+
+        def table(text):    # one byte of the constant table changed
+            return re.sub(r"\(kStore8 memory (\(\d+ : UInt64\)) \((\d+) : UInt64\)\)", lambda m: f"(kStore8 memory {m.group(1)} ({int(m.group(2)) ^ 1} : UInt64))", text) \
+                if "k_lookup_u0" in text else text
+
+        def unsaved(text):  # counter += v written 64 bytes past counter: counter itself keeps its old value
+            return text.replace("(kStore4 memory g_counter ", "(kStore4 memory (kAdd g_counter (64 : UInt64)) ") if "k_add_counter_u0" in text else text
+        rows = {r["name"]: r for r in agree.check("tests/c/globals.c", str(ROOT), change=table)}
+        self.assertGreater(rows["lookup"]["differ"], 0)
+        rows = {r["name"]: r for r in agree.check("tests/c/globals.c", str(ROOT), change=unsaved)}
+        self.assertGreater(rows["add_counter"]["differ"], 0)
+
+
 @unittest.skipUnless(agree.tools() and os.environ.get("UORC_LEXLEAN"), "UORC_LEXLEAN is not set: lexlean check is not run here")
 class Checked(unittest.TestCase):
     """Each test file's models, in the other lane's module and project, pass lexlean check (run inside WSL on Windows)."""
@@ -336,7 +372,7 @@ class Checked(unittest.TestCase):
         import subprocess
         import tempfile
         lane = pathlib.Path(os.environ["UORC_MODELLED"])
-        for name in ("memory", "calls", "frame", "loops", "exprs"):
+        for name in ("memory", "calls", "frame", "loops", "exprs", "globals"):
             with self.subTest(name), tempfile.TemporaryDirectory() as tmp:
                 project = pathlib.Path(tmp) / "project"
                 shutil.copytree(lane / "project", project, ignore=shutil.ignore_patterns(".lexlean", ".lake", "src"))

@@ -21,8 +21,10 @@ import re
 NONE = "(ctor Option.none [Ran])"
 TRAPPED = "(ctor Option.some [Ran] (ctor Ran.trapped))"
 IMPORTS = "(Map UInt64 (Fn ((Map UInt64 UInt8)) (Fn (UInt64) (Fn (UInt64) (Fn (UInt64) (Fn (UInt64) (Fn (UInt64) (Fn (UInt64) (Option Ran)))))))))"
+DATA_BASE, DATA_LIMIT = 0x100000000000, 4096       # the other lane's: constant data at addresses made up per unit
 STACK_BASE, STACK_LIMIT = 0x200000000000, 4096   # the other lane's: frames at addresses made up per unit, never the same twice
 FRAMED = {}       # definition name -> True when it keeps objects in a frame: a callee could write there unseen by a recording
+GLOBALS = {}      # definition name -> [(parameter, symbol, internal, bytes, writable)]: each global it names, by address
 INLINE = {"__builtin_expect"}   # builtins the model computes in place, never a boundary
 LOOPS = {}        # definition name -> how many loop definitions it carries
 BOUNDARIES = {}   # definition name -> [(symbol, argument count, variadic)]: the calls it makes, each answered by the imports map
@@ -91,12 +93,22 @@ class Unit:
     def __init__(self, types, layouts, enums=None, constants=None):
         self.types, self.layouts, self.absent = types, layouts, set()
         self.next_stack = STACK_BASE   # + (unit << 26) when a module holds several units: see at()
+        self.next_data, self.globals = DATA_BASE, {}   # globals: name -> its declaration (the defining one when there is one)
         self.enums, self.constants = ({} if enums is None else enums), ({} if constants is None else constants)
 
     def at(self, unit):
         """Place this unit's frames in the stretch the other lane gives unit number `unit`."""
         self.next_stack = STACK_BASE + (unit << 26)
+        self.next_data = DATA_BASE + (unit << 26)
         return self
+
+    def constant(self, size):
+        """A place for constant data, as the other lane's Space.constant makes one: 16-aligned, never the same twice."""
+        if size > DATA_LIMIT:
+            raise Refuse(f"constant data over {DATA_LIMIT} bytes")
+        spot = self.next_data
+        self.next_data += -(-max(size, 1) // 16) * 16 + 16
+        return spot
 
     def type(self, t):
         s = t if isinstance(t, str) else (t.get("desugaredQualType") or t["qualType"])
@@ -206,7 +218,8 @@ class Function:
         self.body = next(n for n in node["inner"] if n.get("kind") == "CompoundStmt")
         self.result = unit.type(unit.types.result(node["type"]["qualType"])["c_type"])
         self.size, self.boundaries, self.frame = 0, set(), {}
-        self.fuel, self.loops, self.owner = "fuel", {}, {}   # loops: definition name -> (parameter text, body)
+        self.fuel, self.loops, self.owner = "fuel", {}, {}
+        self.named, self.data, self.placed = {}, [], {}   # named: parameter -> (symbol, internal, size, writable); data: (address, bytes)   # loops: definition name -> (parameter text, body)
 
     def slot(self, size):
         """A place in the frame, at an address made up as the other lane's Space.stack makes it: 16-aligned, 16 bytes
@@ -221,6 +234,15 @@ class Function:
         """An object in the frame given its first value: an expression, or a list whose missing members are zero."""
         if init.get("kind") in ("ImplicitCastExpr", "ParenExpr") and init["inner"][0].get("kind") == "InitListExpr" and t.kind != "int":
             init = init["inner"][0]
+        if init.get("kind") in ("ImplicitCastExpr", "ParenExpr") and init["inner"][0].get("kind") == "StringLiteral":
+            init = init["inner"][0]
+        if init.get("kind") == "StringLiteral" and t.kind == "arr":   # char b[] = "...": its bytes, the rest zero
+            content = string_bytes(init, self.unit.size(t))
+            for at in range(0, len(content), 8):
+                piece = content[at:at + 8]
+                for k, n in pieces(len(piece)):
+                    self.write(("memory", lit(address + at + k), T("int", n * 8)), lit(int.from_bytes(piece[k:k + n], "little")), cx)
+            return
         if init.get("kind") != "InitListExpr":
             if t.kind not in ("int", "ptr"):
                 raise Refuse("struct or union value", "an object copied whole")
@@ -507,8 +529,10 @@ class Function:
             if ref["id"] in self.frame:
                 return "memory", lit(self.frame[ref["id"]]), t
             if ref["id"] not in cx.env:
-                raise Refuse("global variable")
+                return "memory", self.global_address(ref, t), t
             return "local", ref["id"], t
+        if kind == "StringLiteral":
+            return "memory", lit(self.place_data(("string", e["id"]), string_bytes(e, self.unit.size(t)))), t
         if kind == "UnaryOperator" and e.get("opcode") == "*":
             return "memory", self.expr(e["inner"][0], cx)[0], t
         if kind == "ArraySubscriptExpr":
@@ -663,7 +687,7 @@ class Function:
         if kind == "UorcBack":   # round the loop again: one unit of fuel spent
             name, ids = s["loop"]
             args = "".join(" " + cx.env[i][0] for i in ids)
-            return close(f"({name} {cx.memory} callbacks@@IMPORTS@@ {self.fuel}{args})")
+            return close(f"({name}@@GIVES@@ {cx.memory} callbacks@@IMPORTS@@ {self.fuel}{args})")
         if kind in ("SwitchStmt", "CaseStmt", "DefaultStmt"):
             raise Refuse("switch")
         if kind in ("GotoStmt", "LabelStmt", "IndirectGotoStmt"):
@@ -672,6 +696,62 @@ class Function:
             raise Refuse("inline assembly")
         self.effect(s, cx)
         return close(self.run(rest, cx.env, cx.memory))
+
+    def place_data(self, key, content):
+        """Constant data placed once per function at an address made up for it; stored before the body runs."""
+        if key not in self.placed:
+            self.placed[key] = self.unit.constant(len(content))
+            self.data.append((self.placed[key], content))
+        return self.placed[key]
+
+    def global_address(self, ref, t):
+        """A global's address: constant data with a value the file states is placed, as the other lane places it;
+        anything else is memory at an address given by a parameter named for the symbol, one per symbol."""
+        g = self.unit.globals.get(ref.get("name"))
+        if g is None or g.get("kind") != "VarDecl":
+            raise Refuse("global variable", "one the file does not declare at its top")
+        if g.get("tls"):
+            raise Refuse("global variable", "thread-local state")
+        qual = g["type"]["qualType"]
+        constant = qual.startswith("const ") and "volatile" not in qual and "*" not in qual and g.get("init")
+        if constant:
+            try:
+                return lit(self.place_data(("global", g["name"]), self.constant_bytes(self.unit.type(g["type"]), g)))
+            except Refuse:
+                pass   # a value the lift does not work out: the global is memory like any other
+        internal = g.get("storageClass") == "static"
+        stem = symbol(g["name"])
+        param = "g_" + stem + ("_u@@UNIT@@" if internal else "")
+        size = self.unit.size(self.unit.type(g["type"]))
+        self.named[param] = (g["name"], internal, size, not qual.startswith("const "))
+        return param
+
+    def constant_bytes(self, t, g):
+        init = next((c for c in g.get("inner", []) if not c.get("kind", "").endswith("Attr")), None)
+        size = self.unit.size(t)
+        if init is None:
+            raise Refuse("global variable", "constant data without a value")
+        while init.get("kind") in ("ImplicitCastExpr", "ParenExpr") and init["inner"][0].get("kind") in ("InitListExpr", "StringLiteral"):
+            init = init["inner"][0]
+        if init.get("kind") == "StringLiteral":
+            return string_bytes(init, size)
+        if t.kind in ("int", "ptr"):
+            v = self.literal(init)
+            if v is None or t.kind == "ptr":
+                raise Refuse("global variable", "constant data the lift does not work out")
+            return (v & t.mask).to_bytes(size, "little")
+        if t.kind == "arr" and init.get("kind") == "InitListExpr":
+            element = self.unit.type(t.to)
+            if element.kind != "int":
+                raise Refuse("global variable", "constant data the lift does not work out")
+            out = b""
+            for item in [c for c in init.get("inner", []) if c.get("kind")]:
+                v = 0 if item.get("kind") == "ImplicitValueInitExpr" else self.literal(item)
+                if v is None:
+                    raise Refuse("global variable", "constant data the lift does not work out")
+                out += (v & element.mask).to_bytes(element.bits // 8, "little")
+            return out + bytes(size - len(out))
+        raise Refuse("global variable", "constant data the lift does not work out")
 
     def declare(self, s, cx):
         for d in s.get("inner", []):
@@ -731,7 +811,42 @@ class Function:
         self.fuel = saved
         self.loops[name] = ("".join(f", {inner[i][0]} : UInt64" for i in ids), f"(match fuel | Nat.zero => {NONE} | Nat.succ rest => {body})")
         args = "".join(" " + cx.env[i][0] for i in ids)
-        return f"({name} {cx.memory} callbacks@@IMPORTS@@ {self.fuel}{args})"
+        return f"({name}@@GIVES@@ {cx.memory} callbacks@@IMPORTS@@ {self.fuel}{args})"
+
+
+def pieces(n):
+    """(offset, size) of the stores of 8, 4, 2 and 1 bytes that make up n bytes."""
+    out, at = [], 0
+    for size in (8, 4, 2, 1):
+        while n - at >= size:
+            out.append((at, size))
+            at += size
+    return out
+
+
+def string_bytes(e, size):
+    """The bytes of a string literal, its closing zero and any zero padding up to size, from the text clang prints."""
+    import codecs
+    text = e.get("value", "")
+    if not (text.startswith('"') and text.endswith('"')):
+        raise Refuse("StringLiteral", "a wide or prefixed string")
+    raw = codecs.escape_decode(text[1:-1].encode("latin-1", "backslashreplace"))[0]
+    if len(raw) > size:
+        raise Refuse("StringLiteral", "longer than its array")
+    return raw + bytes(size - len(raw))
+
+
+def stores(memory, data, fresh):
+    """Wrappers storing constant data at its places before the body runs."""
+    out = []
+    for spot, content in data:
+        for at in range(0, len(content), 8):
+            piece = content[at:at + 8]
+            for k, n in pieces(len(piece)):
+                name = fresh("m")
+                out.append(("memory", name, f"(kStore{n} {memory} {lit(spot + at + k)} {lit(int.from_bytes(piece[k:k + n], 'little'))})"))
+                memory = name
+    return out, memory
 
 
 def mark(node, owner, target):
@@ -799,6 +914,9 @@ def emit(unit, node, index=0):
             fn.frame[p["id"]] = fn.slot(t.bits // 8)
             fn.write(("memory", lit(fn.frame[p["id"]]), t), cx.env[p["id"]][0], cx)
     body = render(cx.wrappers, fn.run([fn.body], cx.env, cx.memory), NONE)
+    if fn.data:   # constant data is stored first; everything after reads the memory that holds it
+        placed, memory = stores("memory", fn.data, fn.fresh)
+        body = render(placed, re.sub(r"\bmemory\b", memory, body), NONE)
     name = f"k_{symbol(node['name'])}_u{index}"
     registers = "".join(f", r{i} : UInt64" for i in range(len(fn.parms)))
     callbacks = "(Map UInt64 (Fn (UInt64) (Fn (UInt64) (Fn (UInt64) (Fn (UInt64) (Fn (UInt64) (Fn (UInt64) UInt64)))))))"
@@ -806,25 +924,28 @@ def emit(unit, node, index=0):
     FRAMED[name] = bool(fn.frame)
     LOOPS[name] = len(fn.loops)
     imports = f", imports : {IMPORTS}" if fn.boundaries else ""
-    head = f"memory : (Map UInt64 UInt8), callbacks : {callbacks}{imports}, fuel : Nat"
+    takes = "".join(f"{g} : UInt64, " for g in sorted(fn.named))
+    head = f"{takes}memory : (Map UInt64 UInt8), callbacks : {callbacks}{imports}, fuel : Nat"
+    GLOBALS[name] = [(g.replace("@@UNIT@@", str(index)), *fn.named[g]) for g in sorted(fn.named)]
     text = ""
     for group in groups({n: b for n, (_, b) in fn.loops.items()}):   # callees first; a cycle is one mutual group
         for n in group:
-            loose = len(group) == 1 and not re.search(re.escape(n) + r" ", fn.loops[n][1])
+            loose = len(group) == 1 and not re.search(re.escape(n) + CALLED, fn.loops[n][1])
             text += (f"definition{{\n  name: {n},\n  parameters: [{head}{fn.loops[n][0]}],\n  result: (Option Ran),\n  body: {fn.loops[n][1]},\n"
                      f"  axioms: [Quot.sound, propext]" + ("" if loose else ",\n  recursive_argument: fuel")
                      + (f",\n  mutual: {name}_g{groups.count}" if len(group) > 1 else "") + "\n}\n")
         groups.count += 1
     text += (f"definition{{\n  name: {name},\n  parameters: [{head}{registers}],\n"
              f"  result: (Option Ran),\n  body: {body},\n  axioms: [Quot.sound, propext]\n}}\n")
-    text = text.replace("@@NAME@@", name).replace("@@IMPORTS@@", " imports" if fn.boundaries else "")
+    text = (text.replace("@@NAME@@", name).replace("@@IMPORTS@@", " imports" if fn.boundaries else "")
+            .replace("@@GIVES@@", "".join(" " + g for g in sorted(fn.named))).replace("@@UNIT@@", str(index)))
     return name, text, [fn.result.bits] + [cx.env[p["id"]][1].bits for p in fn.parms]
 
 
 def groups(bodies):
     """The loop definitions in groups that call each other round a cycle, each group after those it calls."""
     names = list(bodies)
-    calls = {n: [m for m in names if re.search(re.escape(m) + r" ", bodies[n])] for n in names}
+    calls = {n: [m for m in names if re.search(re.escape(m) + CALLED, bodies[n])] for n in names}
     index, low, stack, on, out = {}, {}, [], set(), []
 
     def visit(n):
@@ -853,6 +974,7 @@ def groups(bodies):
     return out
 
 
+CALLED = r"(?:@@GIVES@@)? "   # a loop definition's name as a call writes it, before the globals are handed over
 groups.count = 0
 
 
@@ -899,6 +1021,14 @@ def enums_of(node, enums, constants):
         enums["enum " + node["name"]] = (32, True)
 
 
+def see_global(globals_, node):
+    """A global as the file declares it: the defining declaration wins over an earlier extern one; static once is static."""
+    old = globals_.get(node["name"])
+    if old is None or node.get("init") or old.get("storageClass") == "extern":
+        static = "static" in (node.get("storageClass"), (old or {}).get("storageClass"))
+        globals_[node["name"]] = {**node, "storageClass": "static" if static else node.get("storageClass")}
+
+
 def load(compiler, flags, source, cwd, headers=False):
     """(unit, the FunctionDecl nodes with bodies) of one translation unit, read from clang under the given flags."""
     import os
@@ -906,7 +1036,7 @@ def load(compiler, flags, source, cwd, headers=False):
     cwd = cwd or os.getcwd()
     types = signatures.Types(signatures.data_model(compiler, flags, cwd))
     places, unnamed, records, enums, constants, functions, declared, defined = signatures.Places(), {}, {}, {}, {}, [], set(), set()
-    decls = {}
+    decls, globals_ = {}, {}
     main = signatures.relative(source, cwd)
     for node, raw in signatures.top_level(compiler, flags + ["-w", "-fsyntax-only", "-Xclang", "-ast-dump=json", source], cwd):
         places.see(node, raw)
@@ -923,6 +1053,8 @@ def load(compiler, flags, source, cwd, headers=False):
             records[node["id"]] = (os.path.basename(node["_file"]), node["_line"], node["_col"])
         elif kind == "EnumDecl":
             enums_of(node, enums, constants)
+        elif kind == "VarDecl":
+            see_global(globals_, node)
         elif kind == "FunctionDecl" and not node.get("isImplicit"):
             if signatures.relative(node["_file"], cwd) == main or node["name"] not in decls:
                 decls[node["name"]] = node
@@ -935,6 +1067,7 @@ def load(compiler, flags, source, cwd, headers=False):
                 functions.append(node)
     text = signatures.run(compiler, flags + ["-w", "-fsyntax-only", "-Xclang", "-fdump-record-layouts-complete", source], cwd)
     unit = Unit(types, signatures.layouts(text, types, unnamed), enums, constants)
+    unit.globals = globals_
     unit.decls = decls   # each function's declaration as the file sees it: what a recorder of calls needs to stand in for it
     unit.absent = declared - defined   # declared in the file itself and given no body anywhere in the unit
     return unit, functions

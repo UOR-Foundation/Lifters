@@ -172,6 +172,8 @@ def unit(compiler, flags, source, cwd=None, headers=False):
                 records[node["id"]] = (os.path.basename(node["_file"]), node["_line"], node["_col"])
             elif kind == "EnumDecl":
                 modelled.enums_of(node, enums, constants)
+            elif kind == "VarDecl":
+                modelled.see_global(shared.globals, node)
             elif kind == "FunctionDecl" and not node.get("isImplicit") and any(c.get("kind") == "CompoundStmt" for c in node.get("inner", [])):
                 file = signatures.relative(node["_file"], cwd)
                 if file != main and not headers:

@@ -219,6 +219,14 @@ A GNU statement expression `({ ...; value; })` runs its statements straight thro
 one that holds a branch or a loop is refused. `__builtin_expect` is its first argument. A comma,
 an assignment, a compound assignment and an increment may be used as values. A write on one side
 of `&&`, `||` or `?:` is refused (cause "effect in a condition"): that side's model is evaluated
-apart, and the write would be lost. On `tests/c/exprs.c`: 8 of 9 emitted, 192 calls agree, 0 differ. This is
+apart, and the write would be lost. On `tests/c/exprs.c`: 8 of 9 emitted, 192 calls agree, 0 differ.
+
+A global is memory at an address its own parameter gives, `g_<name>` before `memory` (`_u<unit>`
+added for a static one), as the other lane names it. Constant data the file states (a `const`
+global with a value the lift works out, or a string literal) is stored before the body runs at an
+address made up from 0x100000000000, 16-aligned, never the same twice. A record lists each global
+under "globals". In the checker, each writable global is filled with seeded bytes before the call
+and read back after; a call returning an address of placed data is no claim, since the original's
+address is elsewhere. On `tests/c/globals.c`: 7 of 7 emitted, 144 agree, 0 differ, 24 no claim. This is
 not yet a row of the register of claims in `model/ids.toml`, and no emitted text has been through
 `lexlean check`.
