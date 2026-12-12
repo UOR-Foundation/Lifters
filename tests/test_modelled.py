@@ -97,6 +97,33 @@ class Calls(unittest.TestCase):
         self.assertEqual((r["imports"], r["boundaries"]), (True, [["clamp_index", 1, False], ["put", 3, False]]))
 
 
+class Frame(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.unit, functions = modelled.load("clang", list(lift.DIALECT), "tests/c/frame.c", str(ROOT))
+        cls.nodes = {f["name"]: f for f in functions}
+
+    def text(self, name):
+        return modelled.emit(self.unit, self.nodes[name])[1]
+
+    def test_every_function_of_the_frame_fixture_is_emitted(self):
+        self.assertEqual(len(self.nodes), 9)
+        for name in self.nodes:
+            self.text(name)
+
+    def test_the_frame_is_at_the_other_lanes_addresses(self):
+        base = modelled.STACK_BASE
+        self.assertIn(f"(kFill memory ({base} : UInt64) (0 : UInt8) (16 : Nat))", self.text("pick3"))
+        self.assertIn(f"(kStore4 memory ({base} : UInt64) ", self.text("bump_parameter"))   # the parameter copied in first
+        self.assertIn(f"(kAdd ({base} : UInt64) (4 : UInt64))", self.text("swap_sum"))      # member b of a local struct
+
+    def test_a_frame_that_a_callee_could_reach_is_marked(self):
+        self.text("twice")
+        self.assertTrue(modelled.FRAMED["k_twice_u0"])
+        self.text("add_to")
+        self.assertFalse(modelled.FRAMED["k_add_to_u0"])
+
+
 @unittest.skipUnless(agree.tools(), "UORC_MODELLED does not name the other lane's prelude and evaluator")
 class Agree(unittest.TestCase):
     def test_the_models_answer_as_the_compiled_originals_do(self):
@@ -147,6 +174,27 @@ class Agree(unittest.TestCase):
         for change, name in ((swapped, "put_twice"), (stale, "put_twice"), (untrapped, "checked")):
             rows = {r["name"]: r for r in agree.check("tests/c/calls.c", str(ROOT), change=change)}
             self.assertGreater(rows[name]["differ"], 0, change.__name__)
+
+    def test_frames_agree_and_a_read_before_a_write_is_no_claim(self):
+        rows = {r["name"]: r for r in agree.check("tests/c/frame.c", str(ROOT))}
+        self.assertEqual(sum(r["differ"] for r in rows.values()), 0)
+        for name in ("pick3", "swap_sum", "via_pointer", "zeroed", "bump_parameter", "pair_first"):
+            self.assertEqual(rows[name]["agree"], 24, name)
+        self.assertGreater(rows["half_set"]["no_claim"], 0)    # a[1] read before it is set
+        self.assertEqual(rows["twice"]["no_claim"], 24)       # a callee given the frame's address: not checked here
+
+    def test_planted_defects_in_frames_are_seen(self):
+        base = modelled.STACK_BASE
+
+        def unfilled(text):   # the zero fill of {0} left out: the model would read missing bytes, never a wrong one
+            return text.replace(f"(kFill memory ({base} : UInt64) (0 : UInt8) (32 : Nat))", "(ctor Option.some [(Map UInt64 UInt8)] memory)") if "k_zeroed_u0" in text else text
+
+        def member(text):     # member b of a local struct read at member a's offset
+            return text.replace(f"(kAdd ({base} : UInt64) (4 : UInt64))", f"({base} : UInt64)") if "k_pair_first_u0" in text else text
+        rows = {r["name"]: r for r in agree.check("tests/c/frame.c", str(ROOT), change=unfilled)}
+        self.assertEqual((rows["zeroed"]["agree"], rows["zeroed"]["differ"]), (0, 0))   # the defect shows as no claim on every call
+        rows = {r["name"]: r for r in agree.check("tests/c/frame.c", str(ROOT), change=member)}
+        self.assertGreater(rows["pair_first"]["differ"], 0)
 
     def test_a_call_that_traps_the_original_is_no_claim(self):
         rows = {r["name"]: r for r in agree.check("fixtures/refused.c", str(ROOT))}

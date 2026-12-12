@@ -21,6 +21,8 @@ import re
 NONE = "(ctor Option.none [Ran])"
 TRAPPED = "(ctor Option.some [Ran] (ctor Ran.trapped))"
 IMPORTS = "(Map UInt64 (Fn ((Map UInt64 UInt8)) (Fn (UInt64) (Fn (UInt64) (Fn (UInt64) (Fn (UInt64) (Fn (UInt64) (Fn (UInt64) (Option Ran)))))))))"
+STACK_BASE, STACK_LIMIT = 0x200000000000, 4096   # the other lane's: a frame at an address made up per unit, never reused
+FRAMED = {}       # definition name -> True when it keeps objects in a frame: a callee could write there unseen by a recording
 BOUNDARIES = {}   # definition name -> [(symbol, argument count, variadic)]: the calls it makes, each answered by the imports map
 
 
@@ -195,7 +197,46 @@ class Function:
         self.parms = [n for n in node.get("inner", []) if n.get("kind") == "ParmVarDecl"]
         self.body = next(n for n in node["inner"] if n.get("kind") == "CompoundStmt")
         self.result = unit.type(unit.types.result(node["type"]["qualType"])["c_type"])
-        self.size, self.boundaries = 0, set()
+        self.size, self.boundaries, self.frame, self.next_stack = 0, set(), {}, STACK_BASE
+
+    def slot(self, size):
+        """A place in the frame, at an address made up as the other lane makes it: 16-aligned, 16 bytes apart."""
+        spot = self.next_stack
+        self.next_stack += -(-max(size, 1) // 16) * 16 + 16
+        if self.next_stack - STACK_BASE > STACK_LIMIT * 4:
+            raise Refuse("stack memory over 4096 bytes")
+        return spot
+
+    def initialize(self, address, t, init, cx):
+        """An object in the frame given its first value: an expression, or a list whose missing members are zero."""
+        if init.get("kind") in ("ImplicitCastExpr", "ParenExpr") and init["inner"][0].get("kind") == "InitListExpr" and t.kind != "int":
+            init = init["inner"][0]
+        if init.get("kind") != "InitListExpr":
+            if t.kind not in ("int", "ptr"):
+                raise Refuse("struct or union value", "an object copied whole")
+            return self.write(("memory", lit(address), t), self.expr(init, cx)[0], cx)
+        size = self.unit.size(t)
+        name = self.fresh("m")
+        cx.wrappers.append(("memory", name, f"(kFill {cx.memory} {lit(address)} (0 : UInt8) ({size} : Nat))"))
+        cx.memory = name
+        items = [c for c in init.get("inner", []) if c.get("kind")]
+        if t.kind == "arr":
+            element = self.unit.type(t.to)
+            places = [(address + k * self.unit.size(element), element) for k in range(len(items))]
+        else:
+            layout = self.unit.layouts[t.name]["fields"] if t.name in self.unit.layouts else None
+            if layout is None or t.name.startswith("union"):
+                raise Refuse("initializer list", "of a union or a struct without a layout")
+            top = [f for f in layout if f["depth"] == 1]
+            if any(f["bit_field"] or not f["name"] for f in top):
+                raise Refuse("initializer list", "of a struct with a bit-field or an unnamed member")
+            places = [(address + f["offset_bits"] // 8, self.unit.type(f["c_type"])) for f in top][:len(items)]
+        for (at, et), item in zip(places, items):
+            if item.get("kind") == "ImplicitValueInitExpr":
+                continue
+            if et.kind not in ("int", "ptr") or item.get("kind") == "InitListExpr":
+                raise Refuse("initializer list", "a member that is itself a struct or an array")
+            self.write(("memory", lit(at), et), self.expr(item, cx)[0], cx)
 
     def fresh(self, stem):
         self.count += 1
@@ -341,7 +382,7 @@ class Function:
         if op == "&":
             where = self.place(inner, cx)
             if where[0] != "memory":
-                raise Refuse("address of an object", "the address of a local")
+                raise Refuse("address of an object", "the address of a local held in no frame")
             return where[1], t
         if op in ("++", "--"):
             raise Refuse("node: UnaryOperator " + op, "an increment used as a value")
@@ -432,6 +473,8 @@ class Function:
             ref = e["referencedDecl"]
             if ref["kind"] not in ("VarDecl", "ParmVarDecl"):
                 raise Refuse("function address as a value" if ref["kind"] == "FunctionDecl" else "node: DeclRefExpr")
+            if ref["id"] in self.frame:
+                return "memory", lit(self.frame[ref["id"]]), t
             if ref["id"] not in cx.env:
                 raise Refuse("global variable")
             return "local", ref["id"], t
@@ -552,9 +595,14 @@ class Function:
                 if d.get("storageClass") in ("static", "extern"):
                     raise Refuse("static or extern local")
                 t = self.unit.type(d["type"])
-                if t.kind not in ("int", "ptr"):
-                    raise Refuse("struct or union value" if t.kind == "rec" else "array local", "a local held in memory")
                 init = next((c for c in d.get("inner", []) if not c.get("kind", "").endswith("Attr")), None) if d.get("init") else None
+                if t.kind not in ("int", "ptr") or d["id"] in self.taken:
+                    if t.kind == "arr" and t.count is None:
+                        raise Refuse("array local", "of a size the compiler does not state")
+                    self.frame[d["id"]] = self.slot(self.unit.size(t))   # a fresh place each time the declaration is met
+                    if init:
+                        self.initialize(self.frame[d["id"]], t, init, cx)
+                    continue
                 cx.env = {**cx.env, d["id"]: ((cx.let(self.expr(init, cx)[0]) if init else None), t)}
             return close(self.run(rest, cx.env, cx.memory))
         if kind == "IfStmt":
@@ -594,7 +642,7 @@ def returns(stmts):
 
 
 def address_taken(node, out):
-    """The locals whose address a body takes: they live in memory, which this emitter does not give them."""
+    """The locals and parameters whose address a body takes: they live in the frame, in memory."""
     if node.get("kind") == "UnaryOperator" and node.get("opcode") == "&":
         inner = node["inner"][0]
         while inner.get("kind") == "ParenExpr":
@@ -620,22 +668,22 @@ def emit(unit, node, index=0):
         raise Refuse("struct or union value", "as a result")
     if len(fn.parms) > 6:
         raise Refuse("more than six arguments")
-    cx, taken = Context(fn, {}, "memory"), address_taken(fn.body, set())
+    cx = Context(fn, {}, "memory")
+    fn.taken = address_taken(fn.body, set())
     for i, p in enumerate(fn.parms):
         t = unit.type(p["type"])
         if t.kind not in ("int", "ptr"):
             raise Refuse("struct or union value", "as a parameter")
-        if p["id"] in taken:
-            raise Refuse("address of an object", "the address of a parameter")
         cx.env[p["id"]] = (cx.let(cut(f"r{i}", t.bits)), t)
-    for n in walk(fn.body):
-        if n["kind"] == "VarDecl" and n["id"] in taken:
-            raise Refuse("address of an object", "the address of a local")
-    body = render(cx.wrappers, fn.run([fn.body], cx.env, "memory"), NONE)
+        if p["id"] in fn.taken:   # a parameter whose address is taken is copied into the frame first
+            fn.frame[p["id"]] = fn.slot(t.bits // 8)
+            fn.write(("memory", lit(fn.frame[p["id"]]), t), cx.env[p["id"]][0], cx)
+    body = render(cx.wrappers, fn.run([fn.body], cx.env, cx.memory), NONE)
     name = f"k_{symbol(node['name'])}_u{index}"
     registers = "".join(f", r{i} : UInt64" for i in range(len(fn.parms)))
     callbacks = "(Map UInt64 (Fn (UInt64) (Fn (UInt64) (Fn (UInt64) (Fn (UInt64) (Fn (UInt64) (Fn (UInt64) UInt64)))))))"
     BOUNDARIES[name] = sorted(fn.boundaries)
+    FRAMED[name] = bool(fn.frame)
     imports = f", imports : {IMPORTS}" if fn.boundaries else ""
     text = (f"definition{{\n  name: {name},\n  parameters: [memory : (Map UInt64 UInt8), callbacks : {callbacks}{imports}, fuel : Nat{registers}],\n"
             f"  result: (Option Ran),\n  body: {body},\n  axioms: [Quot.sound, propext]\n}}\n")

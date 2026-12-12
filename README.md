@@ -175,7 +175,10 @@ UORC_MODELLED=FOLDER python -m uorc agree FILE.c
 - What C leaves undefined is no claim, never a guess: a byte the map does not hold, a zero divisor,
   a shift by the width or more.
 - It reads integers, pointers, members, subscripts, enums with a name, `if`, and void results. It
-  refuses loops, switch, globals, bit-fields, struct values and locals whose address is taken.
+  refuses loops, switch, globals, bit-fields and structs copied whole.
+- A local whose address is taken, a local array and a local struct live in a frame in memory, at
+  addresses made up as the other lane makes them; a read before a write is no claim. An initializer
+  list zero-fills the object, then stores its members.
 - A direct call is a boundary, answered by the imports map (`kImport`, keyed as the other lane keys it):
   the callee's own lift, or a recorded answer. A call inside a condition is refused, since the memory
   after it would depend on the branch taken.

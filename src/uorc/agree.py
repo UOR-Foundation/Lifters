@@ -255,7 +255,7 @@ def judge(machine, name, registers, base, before, result, after, signal=None, re
     if ran[0] != "Ran.returned":
         return "differ"
     then, value = ran[1], ran[2]
-    same = value == result and len(then) == len(after) and all(then.get(base + i) == b for i, b in enumerate(after))
+    same = value == result and all(then.get(base + i) == b for i, b in enumerate(after))   # the arenas; a frame is the function's own
     return "agree" if same else "differ"
 
 
@@ -307,6 +307,9 @@ def check(source_path, cwd, vectors=24, change=None, calls=None):
             slot += value is None
         before = fill(seed)
         signal = None if isinstance(answer, tuple) else answer
+        if records and modelled.FRAMED.get(name):
+            for r in records:   # a callee may have written into the frame, which the recorder does not see: no claim
+                r.outside, r.word = True, ":".join(r.word.split(":")[:4] + ["outside", r.word.split(":")[5]])
         row[judge(machine, name, registers, base, before, result, after, signal, records).replace(" ", "_")] += 1
         lines.setdefault(node["name"], []).append(calls_line(registers, [v is None for _, v in args], base, before, result, after, answer, records))
     if calls:
