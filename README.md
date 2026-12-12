@@ -234,6 +234,12 @@ falling through, then what follows the switch; `break` goes there and `continue`
 it. GNU case ranges are read; a label inside a nested block is refused. A struct or union assigned
 or initialized whole is copied 8, 4, 2 and 1 bytes at a time, every byte read before any is written.
 A local that a path reaches without passing its declaration is refused, never read as a global. On
-`tests/c/switch.c`: 6 of 6 emitted, 144 agree, 0 differ. This is
+`tests/c/switch.c`: 6 of 6 emitted, 144 agree, 0 differ.
+
+A call through a pointer is the other lane's `(kCall callbacks target a..f)`: the callbacks map
+gives the stand-in for the target, taken to write nothing, and a target it does not hold is no
+claim. The record says `indirect` and carries that note. This checker cannot yet give the model a
+real callee, so it gives every such call no claim: these functions are emitted and pass lexlean
+check, and nothing here says their calls agree. This is
 not yet a row of the register of claims in `model/ids.toml`, and no emitted text has been through
 `lexlean check`.

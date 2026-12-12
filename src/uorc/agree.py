@@ -361,6 +361,8 @@ def judge(machine, name, registers, base, before, result, after, signal=None, re
     (address, bytes before, bytes after), in the order of its parameters."""
     if any(r.outside for r in records):
         return "no claim"   # a callee wrote where the recording keeps no window
+    if modelled.INDIRECT.get(name):
+        return "no claim"   # a call through a pointer: this checker does not yet give the model the callee's stand-in
     boundaries = modelled.BOUNDARIES.get(name)
     if shown and boundaries:
         return "no claim"   # a callee may write a global, which the recording does not keep

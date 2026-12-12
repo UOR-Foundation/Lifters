@@ -26,6 +26,7 @@ STACK_BASE, STACK_LIMIT = 0x200000000000, 4096   # the other lane's: frames at a
 FRAMED = {}       # definition name -> True when it keeps objects in a frame: a callee could write there unseen by a recording
 GLOBALS = {}      # definition name -> [(parameter, symbol, internal, bytes, writable)]: each global it names, by address
 INLINE = {"__builtin_expect"}   # builtins the model computes in place, never a boundary
+INDIRECT = {}     # definition name -> True when it calls through a pointer (a stand-in taken to write nothing)
 LOOPS = {}        # definition name -> how many loop definitions it carries
 BOUNDARIES = {}   # definition name -> [(symbol, argument count, variadic)]: the calls it makes, each answered by the imports map
 
@@ -219,7 +220,7 @@ class Function:
         self.result = unit.type(unit.types.result(node["type"]["qualType"])["c_type"])
         self.size, self.boundaries, self.frame = 0, set(), {}
         self.fuel, self.loops, self.owner = "fuel", {}, {}
-        self.named, self.data, self.placed = {}, [], {}
+        self.named, self.data, self.placed, self.indirect = {}, [], {}, False
         self.locals = {n["id"] for n in walk(node) if n.get("kind") in ("VarDecl", "ParmVarDecl")}   # named: parameter -> (symbol, internal, size, writable); data: (address, bytes)   # loops: definition name -> (parameter text, body)
 
     def slot(self, size):
@@ -371,7 +372,7 @@ class Function:
         while f.get("kind") in ("ImplicitCastExpr", "ParenExpr"):
             f = f["inner"][0]
         if f.get("kind") != "DeclRefExpr" or f["referencedDecl"]["kind"] != "FunctionDecl":
-            raise Refuse("call through a pointer")
+            return self.indirect_call(e, t, cx)
         name = f["referencedDecl"]["name"]
         if name in INLINE and len(e["inner"]) == 3:   # a hint to the compiler: its value is its first argument's
             self.expr(e["inner"][2], cx)
@@ -395,6 +396,31 @@ class Function:
         cx.wrappers.append(("call", ran, memory, whole, f"(kImport imports {lit(import_id(name))} {cx.memory} {' '.join(padded)})"))
         cx.memory = memory
         return (lit(0) if t.kind == "void" else cx.let(cut(whole, t.bits))), t   # the register comes back whole; a narrower result is its low bits
+
+    def indirect_call(self, e, t, cx):
+        """A call through a pointer, as the other lane writes one: the target is looked up in the callbacks map, and the
+        stand-in found there is taken to write nothing. Not found is none."""
+        f = e["inner"][0]
+        while f.get("kind") in ("ParenExpr",) or (f.get("kind") == "ImplicitCastExpr" and f.get("castKind") == "FunctionToPointerDecay"
+                                                  and f["inner"][0].get("kind") in ("UnaryOperator", "ParenExpr")):
+            f = f["inner"][0]
+        if f.get("kind") == "UnaryOperator" and f.get("opcode") == "*":
+            f = f["inner"][0]
+        if len(e["inner"]) - 1 > 6:
+            raise Refuse("more than six arguments", "a call through a pointer")
+        target, tt = self.expr(f, cx)
+        if tt.kind != "ptr":
+            raise Refuse("call through a pointer", "a callee the lift does not read as an address")
+        target = cx.let(target)
+        terms = []
+        for a in e["inner"][1:]:
+            term, ta = self.expr(a, cx)
+            if ta.kind not in ("int", "ptr"):
+                raise Refuse("struct or union value", "as an argument")
+            terms.append(cx.let(term))
+        self.indirect = True
+        result = cx.some(f"(kCall callbacks {target} {' '.join(terms + [lit(0)] * (6 - len(terms)))})")
+        return (lit(0) if t.kind == "void" else cx.let(cut(result, t.bits))), t
 
     def cast(self, e, t, cx):
         how, inner = e.get("castKind"), e["inner"][0]
@@ -994,6 +1020,7 @@ def emit(unit, node, index=0):
     BOUNDARIES[name] = sorted(fn.boundaries)
     FRAMED[name] = bool(fn.frame)
     LOOPS[name] = len(fn.loops)
+    INDIRECT[name] = fn.indirect
     imports = f", imports : {IMPORTS}" if fn.boundaries else ""
     takes = "".join(f"{g} : UInt64, " for g in sorted(fn.named))
     head = f"{takes}memory : (Map UInt64 UInt8), callbacks : {callbacks}{imports}, fuel : Nat"
@@ -1055,8 +1082,8 @@ def record(unit, node, name, text, widths, index=0):
     return {"symbol": node["name"], "name": name, "unit": index, "arguments": len(parms),
             "pointers": [at for at, p in enumerate(parms) if unit.type(p["type"]).kind == "ptr"],
             "returns": widths[0], "widths": widths[1:], "internal": node.get("storageClass") == "static",
-            "indirect": False, "helpers": sorted(set(re.findall(r"\((k[A-Z]\w*) ", text))), "blocks": 1, "loops": LOOPS.get(name, 0),
-            "notes": [], "calls": [], "boundaries": [list(b) for b in BOUNDARIES.get(name, [])], "imports": bool(BOUNDARIES.get(name)),
+            "indirect": INDIRECT.get(name, False), "helpers": sorted(set(re.findall(r"\((k[A-Z]\w*) ", text))), "blocks": 1, "loops": LOOPS.get(name, 0),
+            "notes": ["a call through a pointer; the stand-in is taken to write nothing"] if INDIRECT.get(name) else [], "calls": [], "boundaries": [list(b) for b in BOUNDARIES.get(name, [])], "imports": bool(BOUNDARIES.get(name)),
             "templates": [], "emitter": "uorc"}
 
 

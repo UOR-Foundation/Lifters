@@ -385,6 +385,20 @@ class SwitchAndCopies(unittest.TestCase):
             self.assertGreater(rows[name]["differ"], 0, name)
 
 
+class Pointers(unittest.TestCase):
+    """A call through a pointer is the other lane's kCall: the callbacks map gives a stand-in taken to write nothing."""
+
+    def test_the_form_and_its_note(self):
+        unit, nodes = modelled.load("clang", list(lift.DIALECT), "tests/c/pointers.c", str(ROOT))
+        for n in nodes:
+            name, text, widths = modelled.emit(unit, n)
+            self.assertIn("(kCall callbacks ", text, n["name"])
+            self.assertNotIn("imports", text)   # not a boundary: memory is taken as unchanged
+            r = modelled.record(unit, n, name, text, widths)
+            self.assertTrue(r["indirect"])
+            self.assertEqual(r["notes"], ["a call through a pointer; the stand-in is taken to write nothing"])
+
+
 @unittest.skipUnless(agree.tools() and os.environ.get("UORC_LEXLEAN"), "UORC_LEXLEAN is not set: lexlean check is not run here")
 class Checked(unittest.TestCase):
     """Each test file's models, in the other lane's module and project, pass lexlean check (run inside WSL on Windows)."""
@@ -394,7 +408,7 @@ class Checked(unittest.TestCase):
         import subprocess
         import tempfile
         lane = pathlib.Path(os.environ["UORC_MODELLED"])
-        for name in ("memory", "calls", "frame", "loops", "exprs", "globals", "switch"):
+        for name in ("memory", "calls", "frame", "loops", "exprs", "globals", "switch", "pointers"):
             with self.subTest(name), tempfile.TemporaryDirectory() as tmp:
                 project = pathlib.Path(tmp) / "project"
                 shutil.copytree(lane / "project", project, ignore=shutil.ignore_patterns(".lexlean", ".lake", "src"))
