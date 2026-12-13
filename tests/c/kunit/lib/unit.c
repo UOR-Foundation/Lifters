@@ -22,3 +22,8 @@ int through_helper(int x)
 {
 	return helper(x) + 1;
 }
+
+int below_zero(char c)
+{
+	return c < 0;   /* never, as a kernel builds: char is unsigned under -funsigned-char */
+}

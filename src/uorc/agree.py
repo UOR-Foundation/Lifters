@@ -31,6 +31,15 @@ LIBC = {"printf", "fflush", "fork", "waitpid", "_exit", "main", "memcpy", "memse
 COMPILE_FAILED = 125
 
 
+def model_assert(model):
+    """The harness's check that it runs under the data model the unit was read under: a kernel builds with
+    -funsigned-char, so the sign of char is the unit's, not the default dialect's."""
+    sizes = " && ".join(f"sizeof({c}) == {model[k] // 8}" for c, k in (("short", "short"), ("int", "int"), ("long", "long"),
+                                                                      ("long long", "long_long"), ("void *", "pointer")))
+    sign = "(char)-1 < 0" if model["char_signed"] else "(char)-1 > 0"
+    return f'_Static_assert({sizes} && {sign} && (-1 >> 1) == -1, "uorc: not the data model the unit was read under");'
+
+
 def harness_flags(flags, source):
     """The unit's flags for a user-space harness read from stdin: kernel-only code generation dropped, the source's own
     folder searched for its quoted includes as when clang reads the file itself."""
@@ -224,7 +233,7 @@ def samples(name, widths, pointers, n):
     return out
 
 
-def originals(source: bytes, plans, absent=(), recorded="", named=None, weak=(), flags=None, cwd=None):
+def originals(source: bytes, plans, absent=(), recorded="", named=None, weak=(), flags=None, cwd=None, model=None):
     """Run every planned call of the compiled original. plans: (function node, result bits, [(c type, value or None)]).
     named: per plan, the globals its model names [(parameter, symbol, internal, size, writable)]: each writable one is
     filled with seeded bytes first, and each is shown after the call as g:ADDRESS:BEFORE:AFTER. weak: globals the file
@@ -256,7 +265,7 @@ int fflush(void *);
 int fork(void);
 int waitpid(int, int *, int);
 void _exit(int);
-{lift.MODEL_ASSERT}
+{lift.MODEL_ASSERT if model is None else model_assert(model)}
 static unsigned char uorc_arena[{SLOTS}][{ARENA}] __attribute__((aligned(16)));
 static unsigned long long uorc_r;
 static int uorc_slot_reg[{SLOTS}] = {{{", ".join(["-1"] * SLOTS)}}};
@@ -360,7 +369,7 @@ int main(void)
         import time
         time.sleep(3)
     if r.returncode == COMPILE_FAILED and not r.stdout:
-        errors = [ln for ln in r.stderr.decode(errors="replace").splitlines() if "error" in ln]
+        errors = [ln for ln in r.stderr.decode(errors="replace").splitlines() if ": error:" in ln or ln.startswith("clang: error")]
         raise modelled.Refuse("harness", "does not compile: " + (errors or ["clang refused it"])[0][:200])
     out = []
     for ln in r.stdout.decode().splitlines():
@@ -453,7 +462,8 @@ def check(source_path, cwd, vectors=24, change=None, calls=None, compiler=None, 
         weak &= unit.referenced
         absent = (absent | unit.referenced) & unit.declared_only
     answers = originals(source, plans, absent, recorded, [[(p, sym, i, n, w) for p, sym, i, n, w in gl] for gl in named], weak,
-                        harness_flags(flags, source_path) if flags is not None else None, cwd)   # a function the file only declares gets a body that traps, so the file links
+                        harness_flags(flags, source_path) if flags is not None else None, cwd,
+                        unit.types.model if flags is not None else None)   # a function the file only declares gets a body that traps, so the file links
     if answers is None:
         raise RuntimeError("the compiled original did not finish the planned calls")
     machine = evaluate.Machine(evaluate.read_definitions(prelude_text(prelude) + "\n" + "\n".join(texts)))
