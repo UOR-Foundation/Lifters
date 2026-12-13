@@ -209,7 +209,7 @@ module. `lexlean verify` has not been run here: it needs Lean and about 6 GB of 
 
 The lift above has no memory, and the register shows memory is what stops nearly every function of a
 large project. `uorc modelled` writes a C function over the model of memory the lifter of compiled
-code already uses (hologram-compute, `vv/kernel/modelled-lift/prelude.lex`), so both lanes share one.
+code already uses (Hologram-Technologies/holo-linux, `modelled-lift/prelude.lex`), so both lanes share one.
 
 ```
 python -m uorc modelled FILE.c

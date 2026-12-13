@@ -83,7 +83,7 @@ class Stated(unittest.TestCase):
         self.assertIn("proof: reflexivity{}", text)
         if not os.environ.get("UORC_LEXLEAN"):
             return
-        with tempfile.TemporaryDirectory(dir=ROOT / "tests") as tmp:
+        with tempfile.TemporaryDirectory(dir=ROOT / "tests", ignore_cleanup_errors=True) as tmp:   # WSL may still hold the folder
             prove.write(tmp, files)
             shell = ["wsl", "-e", "bash", "-lc"] if os.name == "nt" else ["bash", "-lc"]
             r = subprocess.run(shell + ["lexlean lock >/dev/null && lexlean check"], cwd=tmp, capture_output=True)

@@ -2,7 +2,7 @@
 
 `lift.py` writes a function over CInt, a Nat below 2^N, which the prover can decide on but which
 has no memory. This emitter writes the same function over the model the lifter of compiled code
-uses (hologram-compute, vv/kernel/modelled-lift/prelude.lex), so one model serves both lanes:
+uses (Hologram-Technologies/holo-linux, modelled-lift/prelude.lex), so one model serves both lanes:
 
 - a value is a UInt64 holding its bits, zero above its width;
 - memory is one map from address to byte, read and written by kLoad1/2/4/8 and kStore1/2/4/8;
