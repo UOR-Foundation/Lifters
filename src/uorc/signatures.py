@@ -61,6 +61,13 @@ def read_command(path):
     return compiler, flags, source
 
 
+def first_error(text):
+    """clang's first error line; "In file included from" lines only say where it was, so they are passed over."""
+    lines = text.strip().splitlines()
+    pick = next((ln for ln in lines if ": error:" in ln or ln.startswith("clang: error")), lines[0] if lines else "the compiler refused the file")
+    return pick[:200]
+
+
 def process(compiler, args, cwd, **kw):
     compiler = os.environ.get("UORC_CLANG", compiler)
     prefix = ["wsl", "-e"] if os.name == "nt" and not os.environ.get("UORC_CLANG") else []
@@ -76,7 +83,7 @@ def run(compiler, args, cwd):
         import time
         time.sleep(3)
     if r.returncode != 0:
-        raise Refused((r.stderr.decode(errors="replace").strip().splitlines() or ["the compiler refused the file"])[0][:200])
+        raise Refused(first_error(r.stderr.decode(errors="replace")))
     return r.stdout.decode(errors="replace")
 
 
@@ -139,7 +146,7 @@ def top_level(compiler, args, cwd):
         err = errors.read().decode(errors="replace")
         errors.close()
     if code != 0:
-        raise Refused((err.strip().splitlines() or ["the compiler refused the file"])[0][:200])
+        raise Refused(first_error(err))
 
 
 PLACE = re.compile(r'"includedFrom": \{\s*"file": "(?:[^"\\\\]|\\\\.)*"|"file": "((?:[^"\\\\]|\\\\.)*)"|"line": (\d+)')

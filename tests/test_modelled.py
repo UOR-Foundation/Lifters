@@ -267,11 +267,13 @@ class KernelUnits(unittest.TestCase):
         import tempfile
         with tempfile.TemporaryDirectory() as tmp:
             rows = self.unit("unit", calls=tmp)
-            self.assertEqual(sorted(p.name for p in pathlib.Path(tmp).iterdir()),
-                             ["below_zero.calls", "bump.calls", "chilly.calls", "from_base.calls", "scale.calls", "through_helper.calls"])
-        self.assertEqual([(r["name"], r["agree"], r["differ"]) for r in rows],
-                         [("bump", 24, 0), ("scale", 24, 0), ("from_base", 24, 0), ("through_helper", 24, 0), ("below_zero", 24, 0),
-                          ("drop_pair", 0, 0), ("wrap_2", 0, 0), ("chilly", 24, 0)])
+            files = sorted(p.name for p in pathlib.Path(tmp).iterdir())
+        judged = {r["name"]: (r["agree"], r["differ"]) for r in rows}
+        self.assertEqual(files, sorted(f"{n}.calls" for n, (a, _) in judged.items() if a))
+        self.assertEqual({n: v for n, v in judged.items() if n not in ("drop_pair", "wrap_2")},
+                         {n: (24, 0) for n in ("bump", "scale", "from_base", "through_helper", "below_zero", "chilly", "steps",
+                                               "counted", "none_given", "tally", "five", "use_five")})
+        self.assertEqual((judged["drop_pair"], judged["wrap_2"]), ((0, 0), (0, 0)))
         causes = {r["name"]: r["cause"] for r in rows}
         self.assertIn("struct", causes["drop_pair"])    # a callee returning a struct: its calls cannot be printed yet
         self.assertIn("macro", causes["wrap_2"])        # the call is written inside the macro that writes the function
@@ -296,10 +298,23 @@ class KernelUnits(unittest.TestCase):
             lifted = {x["name"]: x for x in json.loads(records.read_text())["lifted"]}
         self.assertEqual(lifted["k_from_base_u0"]["globals"], [{"name": "g_shared_base", "symbol": "shared_base", "unit": None}])
 
+    def test_an_extern_object_of_a_type_never_completed_gets_raw_storage(self):
+        rows = {r["name"]: r for r in self.unit("opaque")}
+        self.assertEqual((rows["plain"]["agree"], rows["plain"]["differ"]), (24, 0))
+
     def test_a_unit_whose_harness_does_not_compile_is_refused_with_clangs_line(self):
-        with self.assertRaises(modelled.Refuse) as caught:
-            self.unit("opaque")
-        self.assertIn("never completed", str(caught.exception))
+        with self.assertRaises(modelled.Refuse) as caught:   # the unit defines a name the harness also defines
+            self.unit("clash")
+        self.assertIn("error:", str(caught.exception))
+        self.assertIn("uorc_r", str(caught.exception))
+
+    def test_a_unit_that_does_not_load_names_clangs_error_not_the_include_chain(self):
+        from uorc import signatures
+        compiler, flags, source = signatures.read_command(str(self.KUNIT / "lib/.unit.o.cmd"))
+        with self.assertRaises(signatures.Refused) as caught:
+            agree.check(source, str(self.KUNIT), compiler=compiler, flags=[f for f in flags if f != "-D__KERNEL__"])
+        self.assertIn("error:", str(caught.exception))
+        self.assertNotIn("In file included from", str(caught.exception))
 
 
 if __name__ == "__main__":

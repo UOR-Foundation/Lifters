@@ -40,3 +40,48 @@ __cold int chilly(int x)
 {
 	return helper(x) + 2;   /* the function's first token is a macro: its start is where the macro is used */
 }
+
+int steps(int x)
+{
+	int n = 0;
+
+	switch (x & 3) {
+	case 3:
+		n += 4;
+		fallthrough;
+	case 2:
+		n += 2;
+		fallthrough;
+	case 1:
+		n += 1;
+		break;
+	default:
+		n = -1;
+	}
+	return n;
+}
+
+int counted(int x)
+{
+	return x + 1;
+}
+
+int none_given(void)
+{
+	return counted(0) == 1;   /* a callee recorded with no pointer: its arguments, then zeros */
+}
+
+int tally(void)
+{
+	return seen_count();   /* a callee with no parameters: its record starts with no comma */
+}
+
+int five(void)
+{
+	return 5;
+}
+
+int use_five(void)
+{
+	return five() + 1;   /* a recorded callee with no parameters */
+}

@@ -751,6 +751,13 @@ class Function:
             raise Refuse("goto")
         if kind in ("GCCAsmStmt", "MSAsmStmt"):
             raise Refuse("inline assembly")
+        if kind == "AttributedStmt":   # fallthrough, likely, unlikely: an attribute changes nothing the model computes
+            inner = [c for c in s.get("inner", []) if not c.get("kind", "").endswith("Attr")]
+            if len(inner) != 1:
+                raise Refuse("statement the lift does not read", kind)
+            return self.run(inner + rest, cx.env, cx.memory)
+        if "type" not in s:   # a statement this lift has no rule for (an attributed or a null statement, ...), not an expression
+            raise Refuse("statement the lift does not read", kind)
         self.effect(s, cx)
         return close(self.run(rest, cx.env, cx.memory))
 

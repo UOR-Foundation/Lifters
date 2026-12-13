@@ -12,3 +12,4 @@ struct pair { int a, b; };
 struct pair make_pair(int a);
 /* A function written by a macro this header defines, as SYSCALL_DEFINE and friends write them. */
 #define DEFINE_WRAP(n) int wrap_##n(int x) { return helper(x) * n; }
+int seen_count(void);

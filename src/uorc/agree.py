@@ -29,6 +29,15 @@ KERNEL_ONLY_PREFIX = ("-mcmodel=", "-mindirect-branch", "-mfunction-return", "-m
                       "-fsanitize", "-mstack-protector-guard", "-fstack-protector", "-mpreferred-stack-boundary", "-mstack-alignment")
 LIBC = {"printf", "fflush", "fork", "waitpid", "_exit", "main", "memcpy", "memset", "memmove", "memcmp"}   # the harness and the compiler call these
 COMPILE_FAILED = 125
+OPAQUE = 4096   # bytes of storage for an extern object whose type the unit never completes
+
+
+def sized(unit, g):
+    """Whether a global's type is complete in the unit, so C can give it storage."""
+    try:
+        return bool(unit.size(unit.type(g["type"])))
+    except (modelled.Refuse, KeyError, TypeError):
+        return False
 
 
 def model_assert(model):
@@ -72,9 +81,10 @@ class Imp:
         # an argument is its value, or *HEX: a pointer into memory no window holds, matched by the bytes behind it
         self.word, self.ret = word, int(ret, 16)
         self.args = [bytes.fromhex(a[1:]) if a.startswith("*") else int(a, 16) for a in args.split(",")]
-        self.outside = writes == "outside"
+        parts = writes.split(",") if writes else []
+        self.outside = "outside" in parts   # a write the recorder had no window for, alone or after others
         self.writes = []   # (("w", window) or ("a", argument), offset, bytes)
-        for part in ([] if self.outside or not writes else writes.split(",")):
+        for part in ([] if self.outside else parts):
             place, data = part.split("=")
             w, offset = place.split("+")
             where = ("a", int(w[1:])) if w.startswith("a") else ("w", int(w))
@@ -209,10 +219,10 @@ def recorders(unit, functions, emitted, source):
             before.append(f"const unsigned char *p{i} = (const unsigned char *)a{i}; int f{i} = a{i} && !uorc_in_arena(p{i});"
                           f" int n{i} = uorc_span_of({i}, p{i}, {size or 0}); unsigned char b{i}[{modelled.STACK_LIMIT}];"
                           f" if (f{i}) for (int k = 0; k < n{i}; k++) b{i}[k] = ((const volatile unsigned char *)p{i})[k];")   # volatile: an object never written is still read as it lies
-            shown.append(f'if (f{i}) {{ if (!n{i}) uorc_lost = 1; else {{ printf("{sep}*"); for (int k = 0; k < n{i}; k++) printf("%02x", b{i}[k]); }} }}'
+            shown.append(f'if (f{i}) {{ if (!n{i}) {{ uorc_lost = 1; printf("{sep}*"); }} else {{ printf("{sep}*"); for (int k = 0; k < n{i}; k++) printf("%02x", b{i}[k]); }} }}'
                          f' else printf("{sep}%llx", (unsigned long long)(unsigned long)a{i});')
             after.append(f"if (f{i} && n{i}) uorc_ptr_writes({i}, b{i}, p{i}, n{i});")
-        shown += [f'printf(",0");' for _ in range(6 - len(parms))]
+        shown += [f'printf("{"" if len(parms) + k == 0 else ","}0");' for k in range(6 - len(parms))]   # a callee with no parameters starts with no comma
         parts.append(f"""static {result['c_type']} uorc_rec_{name}({formals})
 {{
 	unsigned char was[{SLOTS * ARENA}];
@@ -256,12 +266,13 @@ def samples(name, widths, pointers, n):
     return out
 
 
-def originals(source: bytes, plans, absent=(), recorded="", named=None, weak=(), flags=None, cwd=None, model=None):
+def originals(source: bytes, plans, absent=(), recorded="", named=None, weak=(), flags=None, cwd=None, model=None, complete=None):
     """Run every planned call of the compiled original. plans: (function node, result bits, [(c type, value or None)]).
     named: per plan, the globals its model names [(parameter, symbol, internal, size, writable)]: each writable one is
     filled with seeded bytes first, and each is shown after the call as g:ADDRESS:BEFORE:AFTER. weak: globals the file
     declares and does not define, given storage here so it links."""
     lines = []
+    complete = complete or {}
     named = named or [[] for _ in plans]
     for seed, ((node, bits, args), globals_) in enumerate(zip(plans, named)):
         slot, actual, mapping = 0, [], []
@@ -377,7 +388,9 @@ static int uorc_child(void)
 int main(void)
 {{
 """.encode() + "\n".join(lines).encode() + b"\n\treturn 0;\n}\n"
-    storage = "".join(f"__attribute__((weak)) __typeof__({w}) {w};\n" for w in sorted(weak)).encode()
+    storage = "".join(f"__attribute__((weak)) __typeof__({w}) {w};\n" if complete.get(w, True) else
+                      f'__asm__(".pushsection .bss\\n.weak {w}\\n.balign 64\\n{w}: .zero {OPAQUE}\\n.popsection");\n'
+                      for w in sorted(weak)).encode()   # a type the unit never completes has no C definition: raw storage stands in
     harness = (b"#define main uorc_original_main\nstatic int uorc_span(int, const unsigned char *, unsigned long);\n"
                b"#line 1 \"original.c\"\n" + source + b"\n" + storage + driver)
     import shlex
@@ -486,7 +499,7 @@ def check(source_path, cwd, vectors=24, change=None, calls=None, compiler=None, 
         absent = (absent | unit.referenced) & unit.declared_only
     answers = originals(source, plans, absent, recorded, [[(p, sym, i, n, w) for p, sym, i, n, w in gl] for gl in named], weak,
                         harness_flags(flags, source_path) if flags is not None else None, cwd,
-                        unit.types.model if flags is not None else None)   # a function the file only declares gets a body that traps, so the file links
+                        unit.types.model if flags is not None else None, {w: sized(unit, unit.globals[w]) for w in weak})   # a function the file only declares gets a body that traps, so the file links
     if answers is None:
         raise RuntimeError("the compiled original did not finish the planned calls")
     machine = evaluate.Machine(evaluate.read_definitions(prelude_text(prelude) + "\n" + "\n".join(texts)))
