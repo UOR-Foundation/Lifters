@@ -276,6 +276,22 @@ class KernelUnits(unittest.TestCase):
         rows = {r["name"]: r for r in self.unit("unit", change=lambda t: t.replace("(7 : UInt64)", "(8 : UInt64)"))}
         self.assertGreater(rows["bump"]["differ"], 0)
 
+    def test_modelled_writes_for_a_unit_the_text_agree_evaluates(self):
+        import json
+        import subprocess
+        import tempfile
+        emitted = []
+        self.unit("unit", emitted=emitted)
+        with tempfile.TemporaryDirectory() as tmp:
+            records = pathlib.Path(tmp) / "records.json"
+            r = subprocess.run([sys.executable, "-m", "uorc", "modelled", "--cmd", str(self.KUNIT / "lib/.unit.o.cmd"),
+                                "--root", str(self.KUNIT), "--records", str(records)], capture_output=True, cwd=ROOT,
+                               env={**os.environ, "PYTHONPATH": str(ROOT / "src")})
+            self.assertEqual(r.returncode, 0, r.stderr.decode(errors="replace"))
+            self.assertEqual(r.stdout.decode(), "".join(t + "\n" for t in emitted).replace("\n", os.linesep))
+            lifted = {x["name"]: x for x in json.loads(records.read_text())["lifted"]}
+        self.assertEqual(lifted["k_from_base_u0"]["globals"], [{"name": "g_shared_base", "symbol": "shared_base", "unit": None}])
+
     def test_a_unit_whose_harness_does_not_compile_is_refused_with_clangs_line(self):
         with self.assertRaises(modelled.Refuse) as caught:
             self.unit("opaque")

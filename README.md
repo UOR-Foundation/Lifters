@@ -239,7 +239,7 @@ tests are skipped.
 function for its `workspace.py`, and each sampled call as a line for its compiled driver, so the same
 calls can be judged by compiled Lean and not only by the evaluator.
 
-`agree --cmd FILE.o.cmd --root DIR` reads a kbuild unit under its own compile command, as `register`
+`modelled --cmd` and `agree --cmd FILE.o.cmd --root DIR` read a kbuild unit under its own compile command, as `register`
 does, and runs it natively as a user-space program: the same text under the same `-D`, `-I` and
 `-include` flags, with the flags only a kernel can run or link (`-mcmodel=kernel`, `-ffreestanding`,
 `-mno-red-zone`, `-pg`, `-mfentry`, return thunks, the stack protector's segment guard) left out. A

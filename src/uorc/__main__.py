@@ -9,7 +9,7 @@
                                    lift nothing and keep no model text: per function, every cause that stops the lift,
                                    then the ranked queue of causes (functions touched, functions stopped by it alone)
   python -m uorc queue DIR...       the ranked queue over the *.register.jsonl files of earlier runs
-  python -m uorc modelled FILE.c [--records FILE]
+  python -m uorc modelled --cmd FILE.cmd | FILE.c [--root DIR] [--records FILE]
                                    write each function of FILE.c as a definition over the shared model of memory
                                    (values as UInt64, memory as a map of bytes); the prelude it names is not included
   python -m uorc agree --cmd FILE.cmd | FILE.c [--root DIR] [--calls DIR]
@@ -103,11 +103,30 @@ def main(argv):
         if code == 64:
             print(__doc__, file=sys.stderr)
         return code
-    if cmd == "modelled" and (len(argv) == 2 or (len(argv) == 4 and argv[2] == "--records")):
+    if cmd == "modelled":
         import json
-        unit, functions = modelled.load("clang", list(lift.DIALECT), argv[1].replace("\\", "/"), None)
+        opts, rest, i = {}, [], 1
+        while i < len(argv):
+            if argv[i] in ("--cmd", "--root", "--records") and i + 1 < len(argv):
+                opts[argv[i]] = argv[i + 1]
+                i += 2
+            else:
+                rest.append(argv[i])
+                i += 1
+        if bool(rest) == ("--cmd" in opts) or len(rest) > 1 or any(r.startswith("--") for r in rest):
+            print(__doc__, file=sys.stderr)
+            return 2
+        try:   # the same loading as agree, so the text is the text agree evaluates
+            if "--cmd" in opts:
+                compiler, flags, source = signatures.read_command(opts["--cmd"])
+                unit, functions = modelled.load(compiler, flags, source, opts.get("--root") or ".")
+            else:
+                unit, functions = modelled.load("clang", list(lift.DIALECT), rest[0].replace("\\", "/"), opts.get("--root"))
+        except (modelled.Refuse, signatures.Refused) as r:
+            print(f"refused: {r}", file=sys.stderr)
+            return 1
         emitted, records = 0, []
-        for index, node in enumerate(functions):
+        for node in functions:
             try:
                 name, text, widths = modelled.emit(unit, node)
                 sys.stdout.write(text + "\n")
@@ -115,8 +134,8 @@ def main(argv):
                 emitted += 1
             except modelled.Refuse as r:
                 print(f"refused {node['name']}: {r}", file=sys.stderr)
-        if len(argv) == 4:
-            write(argv[3], json.dumps({"lifted": records}, indent=1, sort_keys=True) + "\n")
+        if "--records" in opts:
+            write(opts["--records"], json.dumps({"lifted": records}, indent=1, sort_keys=True) + "\n")
         print(f"{emitted} of {len(functions)} functions emitted", file=sys.stderr)
         return 0
     if cmd == "agree":
@@ -131,7 +150,6 @@ def main(argv):
         if bool(rest) == ("--cmd" in opts) or len(rest) > 1 or any(r.startswith("--") for r in rest):
             print(__doc__, file=sys.stderr)
             return 2
-        from . import signatures
         try:
             if "--cmd" in opts:
                 compiler, flags, source = signatures.read_command(opts["--cmd"])

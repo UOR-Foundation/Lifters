@@ -409,7 +409,7 @@ def judge(machine, name, registers, base, before, result, after, signal=None, re
     return "agree" if same else "differ"
 
 
-def check(source_path, cwd, vectors=24, change=None, calls=None, compiler=None, flags=None, seen=None):
+def check(source_path, cwd, vectors=24, change=None, calls=None, compiler=None, flags=None, seen=None, emitted=None):
     """Per function of one C file: emitted or refused, and the calls that agree, differ or make no claim.
     change, when given, rewrites the emitted text first: a planted defect, to show that a differ is seen.
     calls, when given, is a folder that gets SYMBOL.calls per emitted function, for the other lane's compiled driver.
@@ -432,6 +432,8 @@ def check(source_path, cwd, vectors=24, change=None, calls=None, compiler=None, 
             continue
         row["verdict"] = "emitted"
         texts.append(change(text) if change else text)
+        if emitted is not None:
+            emitted.append(texts[-1])   # the text evaluated, for a test that another command writes the same
         parms = [p for p in node.get("inner", []) if p.get("kind") == "ParmVarDecl"]
         pointers = [unit.type(p["type"]).kind == "ptr" for p in parms]
         for args in samples(node["name"], widths[1:], pointers, vectors):
