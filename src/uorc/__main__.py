@@ -17,6 +17,10 @@
                                    comparing the result and every byte of memory; needs UORC_MODELLED (see agree.py).
                                    --records and --calls write what the other lane's workspace.py and compiled driver read
                                    --cmd reads a kbuild unit under its own flags and runs it as a user-space program
+  python -m uorc prove FILE.c --out DIR [--per N] [--verify]
+                                   state the first N agreeing calls of each function as theorems over its model (the
+                                   result and the bytes the original left), and with --verify have lexlean verify decide
+                                   them: verdicts.json says proved, refused or undecided per theorem; needs UORC_MODELLED
   python -m uorc project SRC --out DIR [--check]
                                    every C file under SRC as one LexLean project over the shared model of memory, with
                                    frontier.toml (each function lifted, or refused with its cause) and records.json;
@@ -29,7 +33,7 @@ import pathlib
 import re
 import sys
 
-from . import agree, census, lift, modelled, project, register, routes, signatures
+from . import agree, census, lift, modelled, project, prove, register, routes, signatures
 
 ROOT = routes.ROOT
 
@@ -143,6 +147,12 @@ def main(argv):
         print(f"{sum(r['verdict'] == 'emitted' for r in rows)} of {len(rows)} functions emitted; calls: agree {sum(r['agree'] for r in rows)}, "
               f"differ {differ}, no claim {sum(r['no_claim'] for r in rows)}")
         return 1 if differ else 0
+    if cmd == "prove":
+        code = prove.main(argv[1:], sys.stdout.write)
+        if code == 64:
+            print(__doc__, file=sys.stderr)
+            return 2
+        return code
     if cmd == "project":
         code = project.main(argv[1:], sys.stdout.write)
         if code == 64:

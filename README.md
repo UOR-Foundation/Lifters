@@ -175,6 +175,36 @@ the other lane. `--check` writes nothing and says whether DIR is the current pro
 means a definition was written and lexlean check reads it; whether its calls agree is `uorc agree`'s
 question. On `tests/c`: 73 of 79 functions lifted, and lexlean check accepts the project.
 
+## Calls as theorems: uorc prove
+
+```
+UORC_MODELLED=FOLDER python -m uorc prove FILE.c --out DIR [--per N] [--verify]
+```
+
+`agree` compares the model with the compiled original using the other lane's evaluator, which proves
+nothing. `prove` states the first N agreeing calls of each function (4 by default; the first samples
+are the boundary values) as LexLean theorems. Each says that the model, started on the arena bytes and
+globals the original started on, returns the original's result and leaves the bytes the original left.
+The proof is `reflexivity{}`: Lean's kernel evaluates both sides. `statements.json` lists each
+function as stated (with each theorem's kappa over its definition and its statement) or not stated,
+with the cause.
+
+With `--verify`, `lexlean verify` decides them, in a loop modelled on `uorust prove`:
+- An axiom set the verifier reports (LLV7005) is learned, and the run is repeated.
+- A theorem a diagnostic points into is refused and taken out.
+- A failure no diagnostic points at decides nothing.
+
+`verdicts.json` gives each theorem as proved, refused or undecided. Proved is said only of a theorem
+present in a run that exited 0.
+
+A proved theorem is a fact about the model, checked by the kernel, for that one call. That the
+original gave the same answer is still a run of the compiled original, not a proof. Functions whose
+calls cross a boundary are not stated yet, since the imports map holds functions and cannot be written
+as a literal. Functions that call through a pointer are not stated either.
+
+On `tests/c/memory.c`, every one of the 14 functions is stated, and `lexlean check` accepts the
+module. `lexlean verify` has not been run here: it needs Lean and about 6 GB of free memory.
+
 ## The memory emitter
 
 The lift above has no memory, and the register shows memory is what stops nearly every function of a

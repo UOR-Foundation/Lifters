@@ -95,6 +95,13 @@ def projection(src):
     out = {"src/Lifted.lex.tex": (HEAD + agree.prelude_text(prelude) + "".join("\n" + b for b in bodies) + TAIL).encode()}
     out["frontier.toml"] = frontier(rows).encode()
     out["records.json"] = (json.dumps({"lifted": records}, indent=1, sort_keys=True) + "\n").encode()
+    out.update(support(lane))
+    return out, rows
+
+
+def support(lane):
+    """The project files beside the module: the other lane's Lean files, and lexlean.toml and the glossary renamed for UORC."""
+    out = {}
     template = lane / "project"
     for name in COPIED:
         if (template / name).exists():
@@ -108,7 +115,7 @@ def projection(src):
     out["lexlean.toml"] = config.encode()
     out["glossary/uorc.titles/lexicon.toml"] = LEXICON.encode()
     out["glossary/uorc.titles/entries/lifted.toml"] = TITLE.encode()
-    return out, rows
+    return out
 
 
 def frontier(rows):
