@@ -160,7 +160,7 @@ def main(argv):
             print(f"refused: {r}", file=sys.stderr)
             return 1
         for r in rows:
-            print(f"{r['name']}: " + (f"agree {r['agree']}, differ {r['differ']}, no claim {r['no_claim']}" if r["verdict"] == "emitted" else f"refused, {r['cause']}"))
+            print(f"{r['name']}: " + (f"agree {r['agree']}, differ {r['differ']}, no claim {r['no_claim']}" + (f" ({r['stubbed']} reached a stub)" if r.get("stubbed") else "") if r["verdict"] == "emitted" else f"refused, {r['cause']}"))
         differ = sum(r["differ"] for r in rows)
         print(f"{sum(r['verdict'] == 'emitted' for r in rows)} of {len(rows)} functions emitted; calls: agree {sum(r['agree'] for r in rows)}, "
               f"differ {differ}, no claim {sum(r['no_claim'] for r in rows)}")

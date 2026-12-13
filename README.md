@@ -252,8 +252,10 @@ For calls, `agree` renames each call site in the emitted functions to a recorder
 callee's arguments, the bytes it wrote into the arenas and its result; the model's imports are answered
 from those records, as the other lane's driver answers them.
 
-On `tests/c/memory.c`: 14 of 14 functions emitted; 325 calls agree, 0 differ, 11 no claim. On `tests/c/calls.c`: 6 of 6 emitted, 144 calls agree, 0 differ; swapped arguments, a stale
-memory after a call and a trapped callee taken as returning are each seen as differ.
+On `tests/c/memory.c`: 14 of 14 functions emitted; 325 calls agree, 0 differ, 11 no claim. On `tests/c/calls.c`: 6 of 6 emitted, 136 calls agree, 0 differ, 8 no claim (calls that reach `report`, which is only declared); swapped arguments and a stale
+memory after a call are each seen as differ. A call that reaches a function the harness only stubs
+(one no unit here defines) says so, and is no claim: the original and the model both stopping there
+tests nothing.
 On `tests/c/frame.c`: 13 of 13 emitted, 273 calls agree, 0 differ, 39 no claim (reads before a write,
 and an out-array the caller never wrote). A pointer a callee is given into the caller's frame is
 recorded as the bytes behind it (`*HEX`), and what the callee leaves there as `aK+off=hex`; the

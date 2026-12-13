@@ -176,7 +176,9 @@ class Agree(unittest.TestCase):
     def test_calls_agree_with_what_the_original_callees_did(self):
         rows = agree.check("tests/c/calls.c", str(ROOT))
         self.assertEqual([r["verdict"] for r in rows], ["emitted"] * 6)
-        self.assertEqual((sum(r["differ"] for r in rows), sum(r["agree"] for r in rows)), (0, 144))
+        self.assertEqual((sum(r["differ"] for r in rows), sum(r["agree"] for r in rows)), (0, 136))
+        checked = next(r for r in rows if r["name"] == "checked")   # report is only declared: a call reaching it tests nothing
+        self.assertEqual((checked["no_claim"], checked["stubbed"]), (8, 8))
 
     def test_planted_defects_in_calls_are_seen(self):
         def swapped(text):   # the second call's two integer arguments swapped
@@ -185,10 +187,8 @@ class Agree(unittest.TestCase):
         def stale(text):     # the result read from the memory before the second call
             return text.replace("(kLoad4 m9 r0)", "(kLoad4 m4 r0)") if "k_put_twice_u0" in text else text
 
-        def untrapped(text):  # a callee that trapped taken as returning 0
-            return text.replace("Ran.trapped => (ctor Option.some [Ran] (ctor Ran.trapped))",
-                                "Ran.trapped => (ctor Option.some [Ran] (ctor Ran.returned memory (0 : UInt64)))") if "k_checked_u0" in text else text
-        for change, name in ((swapped, "put_twice"), (stale, "put_twice"), (untrapped, "checked")):
+        # a defect in what checked does after report traps cannot be seen: report is only stubbed, so those calls claim nothing
+        for change, name in ((swapped, "put_twice"), (stale, "put_twice")):
             rows = {r["name"]: r for r in agree.check("tests/c/calls.c", str(ROOT), change=change)}
             self.assertGreater(rows[name]["differ"], 0, change.__name__)
 
@@ -269,14 +269,16 @@ class KernelUnits(unittest.TestCase):
             rows = self.unit("unit", calls=tmp)
             files = sorted(p.name for p in pathlib.Path(tmp).iterdir())
         judged = {r["name"]: (r["agree"], r["differ"]) for r in rows}
-        self.assertEqual(files, sorted(f"{n}.calls" for n, (a, _) in judged.items() if a))
+        self.assertEqual(files, sorted(f"{r['name']}.calls" for r in rows if r["agree"] + r["differ"] + r["no_claim"]))
         self.assertEqual({n: v for n, v in judged.items() if v == (24, 0)},
-                         {n: (24, 0) for n in ("bump", "scale", "from_base", "through_helper", "below_zero", "chilly", "steps",
-                                               "counted", "none_given", "tally", "five", "use_five", "via_fn", "main")})
+                         {n: (24, 0) for n in ("bump", "scale", "from_base", "below_zero", "steps",
+                                               "counted", "none_given", "five", "use_five", "main")})
         self.assertEqual((judged["drop_pair"], judged["wrap_2"]), ((0, 0), (0, 0)))
         by = {r["name"]: r for r in rows}
         self.assertEqual((by["depth"]["agree"], by["depth"]["differ"], by["depth"]["no_claim"]), (18, 0, 6))   # its stack runs out: no claim
         self.assertEqual((by["down"]["verdict"], by["from_asm"]["verdict"]), ("refused", "refused"))
+        for name in ("through_helper", "chilly", "tally", "via_fn"):   # each calls a function only stubbed here: no call of it tests anything
+            self.assertEqual((by[name]["agree"], by[name]["no_claim"], by[name]["stubbed"]), (0, 24, 24), name)
         causes = {r["name"]: r["cause"] for r in rows}
         self.assertIn("struct", causes["drop_pair"])    # a callee returning a struct: its calls cannot be printed yet
         self.assertIn("macro", causes["wrap_2"])        # the call is written inside the macro that writes the function

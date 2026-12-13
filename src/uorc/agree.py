@@ -29,6 +29,7 @@ KERNEL_ONLY_PREFIX = ("-mcmodel=", "-mindirect-branch", "-mfunction-return", "-m
                       "-fsanitize", "-mstack-protector-guard", "-fstack-protector", "-mpreferred-stack-boundary", "-mstack-alignment")
 LIBC = {"printf", "fflush", "fork", "waitpid", "_exit", "main", "memcpy", "memset", "memmove", "memcmp"}   # the harness and the compiler call these
 COMPILE_FAILED = 125
+STUB, STUB_EXIT = "stub", 97   # a call that reached a function the harness only stubs; the exit status that says so
 OPAQUE = 4096   # bytes of storage for an extern object whose type the unit never completes
 
 
@@ -309,7 +310,10 @@ def originals(source: bytes, plans, absent=(), recorded="", named=None, weak=(),
                           for k, (_, sym, _, size, writable) in enumerate(globals_))
         after = " ".join(f"uorc_gshow((const unsigned char *)&{sym}, uorc_g{k}, {size});" for k, (_, sym, _, size, _) in enumerate(globals_))
         lines.append(f"\tif (uorc_child()) {{ uorc_fill({seed}); {before} {' '.join(mapping)} {result} {after} uorc_show(); }}")
-    stubs = "".join(f'__asm__(".weak {n}\\n{n}: ud2");\n' for n in sorted(set(absent) - LIBC))
+    # a function the unit names and no unit here defines: reaching it says so and ends the call, which then tests nothing
+    stubs = "".join(f'static const char uorc_sn_{k}[] __attribute__((used)) = "{n}";\n'
+                    f'__asm__(".weak {n}\\n{n}: lea uorc_sn_{k}(%rip), %rdi\\n jmp uorc_stub_hit");\n'
+                    for k, n in enumerate(sorted(set(absent) - LIBC)))
     opaque = "".join(f"static __typeof__({own(n)}) *volatile uorc_f_{n} = {own(n)};\n" for n in sorted({node["name"] for node, _, _ in plans}))
     driver = f"""
 #undef main
@@ -393,6 +397,12 @@ static void uorc_show(void)
 	uorc_fflush(0);
 	uorc_exit(0);
 }}
+__attribute__((used, noreturn)) void uorc_stub_hit(const char *name)
+{{
+	uorc_printf("stub:%s ", name);
+	uorc_fflush(0);
+	uorc_exit({STUB_EXIT});
+}}
 static int uorc_child(void)
 {{
 	int status = 0, pid;
@@ -400,7 +410,8 @@ static int uorc_child(void)
 	pid = uorc_fork();
 	if (pid == 0) return 1;
 	uorc_waitpid(pid, &status, 0);
-	if (status != 0) {{ uorc_printf("stopped:%d\\n", status & 127); uorc_fflush(0); }}   /* the call ended the process: a trap, as on a division by zero */
+	if (status != 0 && (status & 127) == 0 && ((status >> 8) & 255) == {STUB_EXIT}) {{ uorc_printf("stopped:stub\\n"); uorc_fflush(0); }}
+	else if (status != 0) {{ uorc_printf("stopped:%d\\n", status & 127); uorc_fflush(0); }}   /* the call ended the process: a trap, as on a division by zero */
 	return 0;
 }}
 {recorded}
@@ -440,10 +451,11 @@ int main(void)
     out = []
     for ln in r.stdout.decode().splitlines():
         words = ln.split()
-        imps, rest = [Imp(w) for w in words if w.startswith("imp:")], [w for w in words if not w.startswith(("imp:", "g:"))]
+        imps, rest = [Imp(w) for w in words if w.startswith("imp:")], [w for w in words if not w.startswith(("imp:", "g:", "stub:"))]
         shown = [(int(a, 16), bytes.fromhex(b), bytes.fromhex(c)) for _, a, b, c in (w.split(":") for w in words if w.startswith("g:"))]
         if len(rest) == 1 and rest[0].startswith("stopped:"):
-            out.append((int(rest[0].split(":")[1]), []))   # the call ended the process: what it recorded before is lost with it
+            why = rest[0].split(":")[1]   # the call ended the process: what it recorded before is lost with it
+            out.append((STUB if why == "stub" else int(why), []))
         elif len(rest) == 3:
             out.append(((int(rest[0]), int(rest[1]), bytes.fromhex(rest[2]), shown), imps))
         else:
@@ -474,6 +486,8 @@ def judge(machine, name, registers, base, before, result, after, signal=None, re
     if answer[0] == "Option.none":
         return "no claim"
     ran = answer[1]
+    if signal == STUB:
+        return "no claim"   # the original reached a function no unit here defines: the call tests nothing
     if after is None:   # the original stopped; an illegal instruction is a trap the model must also reach
         return "agree" if signal == 4 and ran[0] == "Ran.trapped" else "differ"
     if ran[0] != "Ran.returned":
@@ -500,7 +514,7 @@ def check(source_path, cwd, vectors=24, change=None, calls=None, compiler=None, 
     unit, functions = modelled.load(compiler or "clang", list(flags) if flags is not None else list(lift.DIALECT), source_path, cwd)
     rows, texts, plans, owners = [], [], [], []
     for node in functions:
-        row = {"name": node["name"], "verdict": "refused", "cause": None, "agree": 0, "differ": 0, "no_claim": 0}
+        row = {"name": node["name"], "verdict": "refused", "cause": None, "agree": 0, "differ": 0, "no_claim": 0, "stubbed": 0}
         rows.append(row)
         try:
             name, text, widths = modelled.emit(unit, node)
@@ -549,6 +563,7 @@ def check(source_path, cwd, vectors=24, change=None, calls=None, compiler=None, 
         signal = None if isinstance(answer, tuple) else answer
         verdict = judge(machine, name, registers, base, before, result, after, signal, records, shown)
         row[verdict.replace(" ", "_")] += 1
+        row["stubbed"] += signal == STUB   # of the no claims: the original reached a function no unit here defines
         if seen is not None:   # each call as judged, for `uorc prove` to state as a theorem
             seen.append({"function": node["name"], "definition": name, "verdict": verdict, "registers": registers, "base": base,
                          "before": before, "after": after, "result": result, "shown": shown, "records": records})
@@ -567,7 +582,7 @@ def calls_line(registers, pointers, base, before, result, after, answer, records
     Then a word per recorded callee (imp:...) and per global the model names, in its parameters' order:
     g:ADDRESS:BEFORE:AFTER, the global's address in the original and its bytes around the call."""
     regs = (registers + [0] * 6)[:6]
-    trap = {8: "trap:fpe", 11: "trap:segv", 4: "trap:ill"}.get(answer, "trap:segv") if after is None else None
+    trap = {8: "trap:fpe", 11: "trap:segv", 4: "trap:ill", STUB: "trap:stub"}.get(answer, "trap:segv") if after is None else None
     windows = []
     for at, is_pointer in enumerate(pointers):
         if is_pointer:
