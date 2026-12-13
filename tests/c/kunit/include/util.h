@@ -8,3 +8,7 @@ int helper(int x);
 int never_called(int x);
 long also_never_called(long a, long b);
 static inline int twice(int x) { return x + x; }
+struct pair { int a, b; };
+struct pair make_pair(int a);
+/* A function written by a macro this header defines, as SYSCALL_DEFINE and friends write them. */
+#define DEFINE_WRAP(n) int wrap_##n(int x) { return helper(x) * n; }

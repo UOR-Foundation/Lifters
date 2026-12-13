@@ -27,3 +27,16 @@ int below_zero(char c)
 {
 	return c < 0;   /* never, as a kernel builds: char is unsigned under -funsigned-char */
 }
+
+int drop_pair(int x)
+{
+	make_pair(x);   /* a callee returning a struct: its calls cannot be recorded yet */
+	return x;
+}
+
+DEFINE_WRAP(2)
+
+__cold int chilly(int x)
+{
+	return helper(x) + 2;   /* the function's first token is a macro: its start is where the macro is used */
+}

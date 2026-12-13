@@ -268,9 +268,13 @@ class KernelUnits(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             rows = self.unit("unit", calls=tmp)
             self.assertEqual(sorted(p.name for p in pathlib.Path(tmp).iterdir()),
-                             ["below_zero.calls", "bump.calls", "from_base.calls", "scale.calls", "through_helper.calls"])
+                             ["below_zero.calls", "bump.calls", "chilly.calls", "from_base.calls", "scale.calls", "through_helper.calls"])
         self.assertEqual([(r["name"], r["agree"], r["differ"]) for r in rows],
-                         [("bump", 24, 0), ("scale", 24, 0), ("from_base", 24, 0), ("through_helper", 24, 0), ("below_zero", 24, 0)])
+                         [("bump", 24, 0), ("scale", 24, 0), ("from_base", 24, 0), ("through_helper", 24, 0), ("below_zero", 24, 0),
+                          ("drop_pair", 0, 0), ("wrap_2", 0, 0), ("chilly", 24, 0)])
+        causes = {r["name"]: r["cause"] for r in rows}
+        self.assertIn("struct", causes["drop_pair"])    # a callee returning a struct: its calls cannot be printed yet
+        self.assertIn("macro", causes["wrap_2"])        # the call is written inside the macro that writes the function
 
     def test_a_planted_defect_in_a_unit_is_seen(self):
         rows = {r["name"]: r for r in self.unit("unit", change=lambda t: t.replace("(7 : UInt64)", "(8 : UInt64)"))}

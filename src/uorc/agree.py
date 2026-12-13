@@ -119,6 +119,27 @@ def imports_for(records, registers, boundaries):
     return out
 
 
+def start(node):
+    """The byte offset in the file where a function begins, or None when clang places its start inside a macro
+    another file defines (a definition written by a macro still has its use in this file: that offset is taken)."""
+    begin = node.get("range", {}).get("begin", {})
+    if "offset" in begin and "spellingLoc" not in begin:
+        return begin["offset"]
+    use = begin.get("expansionLoc", {})
+    return use["offset"] if "offset" in use and "includedFrom" not in use else None
+
+
+def scalar_call(unit, decl):
+    """Whether every parameter and the result of a callee are values the recorder prints as one number: integers,
+    pointers, or a void result. A struct, a union or a float is not, and its calls cannot be recorded yet."""
+    try:
+        types = [unit.type(unit.types.result(decl["type"]["qualType"])["c_type"])]
+        types += [unit.type(p["type"]) for p in decl.get("inner", []) if p.get("kind") == "ParmVarDecl"]
+    except (modelled.Refuse, KeyError):
+        return False   # a type the lift does not read, a float among them
+    return all(t.kind in ("int", "ptr") or (t.kind == "void" and k == 0) for k, t in enumerate(types))
+
+
 def recorders(unit, functions, emitted, source):
     """The source with each call an emitted function makes renamed to a recorder, and the recorders' C.
     Returns (source, recorders text, names of functions whose calls could not be recorded, with why)."""
@@ -141,7 +162,9 @@ def recorders(unit, functions, emitted, source):
             why = ("a call written inside a macro" if "spellingLoc" in begin or "offset" not in begin else
                    "a callee the file does not declare" if decl is None else
                    "a callee with no prototype or with variadic arguments" if decl.get("variadic") or "(" not in decl["type"]["qualType"]
-                   or (decl["type"]["qualType"].endswith("()") and not any(c.get("kind") == "ParmVarDecl" for c in decl.get("inner", []))) else None)
+                   or (decl["type"]["qualType"].endswith("()") and not any(c.get("kind") == "ParmVarDecl" for c in decl.get("inner", []))) else
+                   "a callee that takes or returns a value the recorder cannot print (a struct, a union or a float)" if not scalar_call(unit, decl) else
+                   "a function whose start is written inside a macro" if start(node) is None else None)
             if why:
                 cannot[node["name"]] = why
                 continue
@@ -156,7 +179,7 @@ def recorders(unit, functions, emitted, source):
                     spans.append(f"uorc_span({k}, (const unsigned char *)&({obj}), sizeof({obj}))")
             edits.append((begin["offset"], begin["tokLen"], (f"({', '.join(spans + [f'uorc_rec_{name}'])})" if spans else f"uorc_rec_{name}").encode()))
             wanted[name] = decl
-            edits.append((node["range"]["begin"]["offset"], 0, f"static __typeof__({name}) uorc_rec_{name};\n".encode()))
+            edits.append((start(node), 0, f"static __typeof__({name}) uorc_rec_{name};\n".encode()))
     for at, length, text in sorted(set(edits), key=lambda e: (-e[0], -e[1])):
         source = source[:at] + text + source[at + length:]
     parts = []
