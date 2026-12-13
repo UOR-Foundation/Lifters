@@ -85,3 +85,33 @@ int use_five(void)
 {
 	return five() + 1;   /* a recorded callee with no parameters */
 }
+
+int via_fn(int x)
+{
+	return apply_fn(0, x);   /* the recorder writes the function-pointer parameter's type */
+}
+
+int down(int x)
+{
+	return x > 0 ? down(x - 1) + 1 : 0;   /* a recorded call to itself: declared before its own definition */
+}
+
+int from_asm(void)
+{
+	int v;
+
+	__asm__("movl kernel_only_word(%%rip), %0" : "=r"(v));   /* a symbol only the kernel links */
+	return v;
+}
+
+int main(void)
+{
+	return 7;   /* the unit's own main: the harness renames it */
+}
+
+int depth(int x)
+{
+	if (x <= 0)
+		return 0;
+	return depth(x - 1) + 1;   /* a recorded call to itself: declared before its own definition */
+}

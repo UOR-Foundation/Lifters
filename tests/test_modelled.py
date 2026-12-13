@@ -270,10 +270,13 @@ class KernelUnits(unittest.TestCase):
             files = sorted(p.name for p in pathlib.Path(tmp).iterdir())
         judged = {r["name"]: (r["agree"], r["differ"]) for r in rows}
         self.assertEqual(files, sorted(f"{n}.calls" for n, (a, _) in judged.items() if a))
-        self.assertEqual({n: v for n, v in judged.items() if n not in ("drop_pair", "wrap_2")},
+        self.assertEqual({n: v for n, v in judged.items() if v == (24, 0)},
                          {n: (24, 0) for n in ("bump", "scale", "from_base", "through_helper", "below_zero", "chilly", "steps",
-                                               "counted", "none_given", "tally", "five", "use_five")})
+                                               "counted", "none_given", "tally", "five", "use_five", "via_fn", "main")})
         self.assertEqual((judged["drop_pair"], judged["wrap_2"]), ((0, 0), (0, 0)))
+        by = {r["name"]: r for r in rows}
+        self.assertEqual((by["depth"]["agree"], by["depth"]["differ"], by["depth"]["no_claim"]), (18, 0, 6))   # its stack runs out: no claim
+        self.assertEqual((by["down"]["verdict"], by["from_asm"]["verdict"]), ("refused", "refused"))
         causes = {r["name"]: r["cause"] for r in rows}
         self.assertIn("struct", causes["drop_pair"])    # a callee returning a struct: its calls cannot be printed yet
         self.assertIn("macro", causes["wrap_2"])        # the call is written inside the macro that writes the function

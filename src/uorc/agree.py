@@ -49,6 +49,17 @@ def model_assert(model):
     return f'_Static_assert({sizes} && {sign} && (-1 >> 1) == -1, "uorc: not the data model the unit was read under");'
 
 
+def undefined(text):
+    """The symbols a failed link names as undefined, in GNU ld's words or lld's."""
+    import re
+    return set(re.findall(r"undefined reference to [`']([^'`]+)'", text)) | set(re.findall(r"undefined symbol: (\S+)", text))
+
+
+def own(name):
+    """A function as the harness reaches it: the source's main is renamed so the harness has its own."""
+    return "uorc_original_main" if name == "main" else name
+
+
 def harness_flags(flags, source):
     """The unit's flags for a user-space harness read from stdin: kernel-only code generation dropped, the source's own
     folder searched for its quoted includes as when clang reads the file itself."""
@@ -139,6 +150,14 @@ def start(node):
     return use["offset"] if "offset" in use and "includedFrom" not in use else None
 
 
+def recorder_signature(unit, decl, name):
+    """A recorder's declarator, every type written through __typeof__ so a function pointer, an array or a va_list
+    reads as one type name, the same in the declaration placed before the caller and in the definition."""
+    parms = [c for c in decl.get("inner", []) if c.get("kind") == "ParmVarDecl"]
+    formals = ", ".join(f"__typeof__({p['type']['qualType']}) a{i}" for i, p in enumerate(parms)) or "void"
+    return f"__typeof__({unit.types.result(decl['type']['qualType'])['c_type']}) uorc_rec_{name}({formals})"
+
+
 def scalar_call(unit, decl):
     """Whether every parameter and the result of a callee are values the recorder prints as one number: integers,
     pointers, or a void result. A struct, a union or a float is not, and its calls cannot be recorded yet."""
@@ -189,7 +208,7 @@ def recorders(unit, functions, emitted, source):
                     spans.append(f"uorc_span({k}, (const unsigned char *)&({obj}), sizeof({obj}))")
             edits.append((begin["offset"], begin["tokLen"], (f"({', '.join(spans + [f'uorc_rec_{name}'])})" if spans else f"uorc_rec_{name}").encode()))
             wanted[name] = decl
-            edits.append((start(node), 0, f"static __typeof__({name}) uorc_rec_{name};\n".encode()))
+            edits.append((start(node), 0, f"static {recorder_signature(unit, decl, name)};\n".encode()))
     for at, length, text in sorted(set(edits), key=lambda e: (-e[0], -e[1])):
         source = source[:at] + text + source[at + length:]
     parts = []
@@ -197,16 +216,16 @@ def recorders(unit, functions, emitted, source):
         parms = [c for c in decl.get("inner", []) if c.get("kind") == "ParmVarDecl"]
         result = unit.types.result(decl["type"]["qualType"])
         rt = unit.type(result["c_type"])
-        formals = ", ".join(f"{p['type']['qualType']} a{i}" for i, p in enumerate(parms)) or "void"
+        formals = ", ".join(f"__typeof__({p['type']['qualType']}) a{i}" for i, p in enumerate(parms)) or "void"
         actuals = ", ".join(f"a{i}" for i in range(len(parms)))
-        keep = "" if rt.kind == "void" else f"{result['c_type']} r = "
+        keep = "" if rt.kind == "void" else f"__typeof__({result['c_type']}) r = "
         back = "0ULL" if rt.kind == "void" else f"(unsigned long long)({lift.UNSIGNED[rt.bits]})r"
         before, shown, after = [], [], []
         for i, p in enumerate(parms):
             t = unit.type(p["type"])
             sep = "" if i == 0 else ","
             if t.kind != "ptr":
-                shown.append(f'printf("{sep}%llx", (unsigned long long)({lift.UNSIGNED[t.bits]})a{i});')
+                shown.append(f'uorc_printf("{sep}%llx", (unsigned long long)({lift.UNSIGNED[t.bits]})a{i});')
                 continue
             try:   # the bytes a callee is taken to read and write behind a pointer: one object of the type it points at
                 size = unit.size(unit.type(t.to)) if t.to else None
@@ -219,11 +238,11 @@ def recorders(unit, functions, emitted, source):
             before.append(f"const unsigned char *p{i} = (const unsigned char *)a{i}; int f{i} = a{i} && !uorc_in_arena(p{i});"
                           f" int n{i} = uorc_span_of({i}, p{i}, {size or 0}); unsigned char b{i}[{modelled.STACK_LIMIT}];"
                           f" if (f{i}) for (int k = 0; k < n{i}; k++) b{i}[k] = ((const volatile unsigned char *)p{i})[k];")   # volatile: an object never written is still read as it lies
-            shown.append(f'if (f{i}) {{ if (!n{i}) {{ uorc_lost = 1; printf("{sep}*"); }} else {{ printf("{sep}*"); for (int k = 0; k < n{i}; k++) printf("%02x", b{i}[k]); }} }}'
-                         f' else printf("{sep}%llx", (unsigned long long)(unsigned long)a{i});')
+            shown.append(f'if (f{i}) {{ if (!n{i}) {{ uorc_lost = 1; uorc_printf("{sep}*"); }} else {{ uorc_printf("{sep}*"); for (int k = 0; k < n{i}; k++) uorc_printf("%02x", b{i}[k]); }} }}'
+                         f' else uorc_printf("{sep}%llx", (unsigned long long)(unsigned long)a{i});')
             after.append(f"if (f{i} && n{i}) uorc_ptr_writes({i}, b{i}, p{i}, n{i});")
-        shown += [f'printf("{"" if len(parms) + k == 0 else ","}0");' for k in range(6 - len(parms))]   # a callee with no parameters starts with no comma
-        parts.append(f"""static {result['c_type']} uorc_rec_{name}({formals})
+        shown += [f'uorc_printf("{"" if len(parms) + k == 0 else ","}0");' for k in range(6 - len(parms))]   # a callee with no parameters starts with no comma
+        parts.append(f"""static {recorder_signature(unit, decl, name)}
 {{
 	unsigned char was[{SLOTS * ARENA}];
 	for (int i = 0; i < {SLOTS * ARENA}; i++) was[i] = uorc_arena[0][i];
@@ -231,12 +250,12 @@ def recorders(unit, functions, emitted, source):
 	uorc_span_clear();
 	{keep}{name}({actuals});
 	uorc_lost = 0;
-	printf("imp:{name}:real:");
+	uorc_printf("imp:{name}:real:");
 	{' '.join(shown)}
-	printf(":");
-	if (uorc_lost) printf("outside");
+	uorc_printf(":");
+	if (uorc_lost) uorc_printf("outside");
 	else {{ uorc_sep = 0; uorc_writes(was); {' '.join(after)} }}
-	printf(":%llx ", {back});
+	uorc_printf(":%llx ", {back});
 	return{'' if rt.kind == 'void' else ' r'};
 }}
 """)
@@ -291,14 +310,14 @@ def originals(source: bytes, plans, absent=(), recorded="", named=None, weak=(),
         after = " ".join(f"uorc_gshow((const unsigned char *)&{sym}, uorc_g{k}, {size});" for k, (_, sym, _, size, _) in enumerate(globals_))
         lines.append(f"\tif (uorc_child()) {{ uorc_fill({seed}); {before} {' '.join(mapping)} {result} {after} uorc_show(); }}")
     stubs = "".join(f'__asm__(".weak {n}\\n{n}: ud2");\n' for n in sorted(set(absent) - LIBC))
-    opaque = "".join(f"static __typeof__({n}) *volatile uorc_f_{n} = {n};\n" for n in sorted({node["name"] for node, _, _ in plans}))
+    opaque = "".join(f"static __typeof__({own(n)}) *volatile uorc_f_{n} = {own(n)};\n" for n in sorted({node["name"] for node, _, _ in plans}))
     driver = f"""
 #undef main
-{stubs}{opaque}int printf(const char *, ...);
-int fflush(void *);
-int fork(void);
-int waitpid(int, int *, int);
-void _exit(int);
+{stubs}{opaque}int uorc_printf(const char *, ...) __asm__("printf");   /* libc by its own symbol: a unit may declare these otherwise */
+int uorc_fflush(void *) __asm__("fflush");
+int uorc_fork(void) __asm__("fork");
+int uorc_waitpid(int, int *, int) __asm__("waitpid");
+void uorc_exit(int) __asm__("_exit");
 {lift.MODEL_ASSERT if model is None else model_assert(model)}
 static unsigned char uorc_arena[{SLOTS}][{ARENA}] __attribute__((aligned(16)));
 static unsigned long long uorc_r;
@@ -332,19 +351,19 @@ static void uorc_writes(const unsigned char *was)
 	for (int i = 0; i < {SLOTS * ARENA}; ) {{
 		if (uorc_arena[0][i] == was[i]) {{ i++; continue; }}
 		int slot = i / {ARENA};
-		if (uorc_slot_reg[slot] < 0) {{ printf("%soutside", uorc_sep ? "," : ""); uorc_sep = 1; return; }}
-		printf("%s%d+%x=", uorc_sep ? "," : "", uorc_slot_reg[slot], i % {ARENA});
+		if (uorc_slot_reg[slot] < 0) {{ uorc_printf("%soutside", uorc_sep ? "," : ""); uorc_sep = 1; return; }}
+		uorc_printf("%s%d+%x=", uorc_sep ? "," : "", uorc_slot_reg[slot], i % {ARENA});
 		uorc_sep = 1;
-		while (i < (slot + 1) * {ARENA} && uorc_arena[0][i] != was[i]) printf("%02x", uorc_arena[0][i++]);
+		while (i < (slot + 1) * {ARENA} && uorc_arena[0][i] != was[i]) uorc_printf("%02x", uorc_arena[0][i++]);
 	}}
 }}
 static void uorc_ptr_writes(int k, const unsigned char *was, const volatile unsigned char *now, int n)
 {{
 	for (int i = 0; i < n; ) {{
 		if (now[i] == was[i]) {{ i++; continue; }}
-		printf("%sa%d+%x=", uorc_sep ? "," : "", k, i);
+		uorc_printf("%sa%d+%x=", uorc_sep ? "," : "", k, i);
 		uorc_sep = 1;
-		while (i < n && now[i] != was[i]) printf("%02x", now[i++]);
+		while (i < n && now[i] != was[i]) uorc_printf("%02x", now[i++]);
 	}}
 }}
 static void uorc_gfill(unsigned char *p, int n, unsigned seed, int writable)
@@ -355,11 +374,11 @@ static void uorc_gfill(unsigned char *p, int n, unsigned seed, int writable)
 }}
 static void uorc_gshow(const unsigned char *p, const unsigned char *was, int n)
 {{
-	printf("g:%llx:", (unsigned long long)(unsigned long)p);
-	for (int i = 0; i < n; i++) printf("%02x", was[i]);
-	printf(":");
-	for (int i = 0; i < n; i++) printf("%02x", ((const volatile unsigned char *)p)[i]);
-	printf(" ");
+	uorc_printf("g:%llx:", (unsigned long long)(unsigned long)p);
+	for (int i = 0; i < n; i++) uorc_printf("%02x", was[i]);
+	uorc_printf(":");
+	for (int i = 0; i < n; i++) uorc_printf("%02x", ((const volatile unsigned char *)p)[i]);
+	uorc_printf(" ");
 }}
 static void uorc_fill(unsigned seed)
 {{
@@ -368,20 +387,20 @@ static void uorc_fill(unsigned seed)
 }}
 static void uorc_show(void)
 {{
-	printf("%llu %llu ", uorc_r, (unsigned long long)uorc_arena);
-	for (int i = 0; i < {SLOTS * ARENA}; i++) printf("%02x", uorc_arena[0][i]);
-	printf("\\n");
-	fflush(0);
-	_exit(0);
+	uorc_printf("%llu %llu ", uorc_r, (unsigned long long)uorc_arena);
+	for (int i = 0; i < {SLOTS * ARENA}; i++) uorc_printf("%02x", uorc_arena[0][i]);
+	uorc_printf("\\n");
+	uorc_fflush(0);
+	uorc_exit(0);
 }}
 static int uorc_child(void)
 {{
 	int status = 0, pid;
-	fflush(0);
-	pid = fork();
+	uorc_fflush(0);
+	pid = uorc_fork();
 	if (pid == 0) return 1;
-	waitpid(pid, &status, 0);
-	if (status != 0) {{ printf("stopped:%d\\n", status & 127); fflush(0); }}   /* the call ended the process: a trap, as on a division by zero */
+	uorc_waitpid(pid, &status, 0);
+	if (status != 0) {{ uorc_printf("stopped:%d\\n", status & 127); uorc_fflush(0); }}   /* the call ended the process: a trap, as on a division by zero */
 	return 0;
 }}
 {recorded}
@@ -398,14 +417,25 @@ int main(void)
     link = " -no-pie" if flags is not None else ""
     script = (f"f=$(mktemp) && {{ {lift.clang()} {given} -O2 -w -x c - -o \"$f\"{link} || {{ rm -f \"$f\"; exit {COMPILE_FAILED}; }}; }} "
               f"&& \"$f\"; r=$?; rm -f \"$f\"; exit $r")
-    for attempt in range(4):
-        r = lift.shell(script, harness, cwd)
-        if r.returncode == 0 or r.stdout or r.stderr.strip():
-            break   # WSL itself did not start: ask again
-        import time
-        time.sleep(3)
+    stubbed = set()
+    for _ in range(3):   # a link that names symbols nothing defines is tried again with storage for each
+        for attempt in range(4):
+            r = lift.shell(script, harness, cwd)
+            if r.returncode == 0 or r.stdout or r.stderr.strip():
+                break   # WSL itself did not start: ask again
+            import time
+            time.sleep(3)
+        if r.returncode != COMPILE_FAILED or r.stdout:
+            break
+        missing = undefined(r.stderr.decode(errors="replace")) - stubbed
+        if not missing:
+            break
+        stubbed |= missing   # zeroed storage, not code: a call to one jumps into memory that does not run, and traps
+        harness += "".join(f'__asm__(".pushsection .bss\\n.weak {m}\\n.balign 64\\n{m}: .zero {OPAQUE}\\n.popsection");\n'
+                           for m in sorted(missing)).encode()
     if r.returncode == COMPILE_FAILED and not r.stdout:
-        errors = [ln for ln in r.stderr.decode(errors="replace").splitlines() if ": error:" in ln or ln.startswith("clang: error")]
+        text = r.stderr.decode(errors="replace")
+        errors = [ln for ln in text.splitlines() if ": error:" in ln or "fatal error:" in ln or "undefined" in ln or ln.startswith("clang: error")]
         raise modelled.Refuse("harness", "does not compile: " + (errors or ["clang refused it"])[0][:200])
     out = []
     for ln in r.stdout.decode().splitlines():
@@ -435,6 +465,8 @@ def judge(machine, name, registers, base, before, result, after, signal=None, re
         return "no claim"   # a callee may write a global, which the recording does not keep
     if modelled.GLOBALS.get(name) and not shown:
         return "no claim"   # the original stopped before its globals were shown
+    if signal is not None and signal != 4 and modelled.BOUNDARIES.get(name):
+        return "no claim"   # the original died (its stack ran out, or a callee faulted) and the calls it recorded died with it
     memory = {base + i: b for i, b in enumerate(before)}
     for address, was, _ in shown:
         memory.update({address + i: b for i, b in enumerate(was)})

@@ -13,3 +13,5 @@ struct pair make_pair(int a);
 /* A function written by a macro this header defines, as SYSCALL_DEFINE and friends write them. */
 #define DEFINE_WRAP(n) int wrap_##n(int x) { return helper(x) * n; }
 int seen_count(void);
+int apply_fn(int (*f)(int), int x);   /* a callee taking a function pointer */
+int fflush(int fd);                   /* a unit may declare a libc name its own way */
