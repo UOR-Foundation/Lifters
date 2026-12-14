@@ -1,0 +1,40 @@
+# Evidence only. Do not merge or use as the required acceptance context.
+name: component policy audit evidence
+on:
+  push:
+    branches: [ci/96-component-audit-evidence]
+permissions:
+  contents: read
+jobs:
+  selector:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 384d1ec47cf770d135eee3aa93106c922a2fdc44
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Execute final candidate selector and structural audit controls
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = 384d1ec47cf770d135eee3aa93106c922a2fdc44
+          image=$(node -p 'JSON.parse(require("fs").readFileSync("prismpm.lock")).sdk_image')
+          test "$image" = ghcr.io/uor-foundation/prismpm-sdk-patched@sha256:19e03e93b7d67247b16c274b297980c598ee9c0f1b519d60fcee71addc07e45f
+          scratch=$(mktemp -d)
+          trap 'rm -rf "$scratch"' EXIT
+          df -h "$scratch"
+          docker pull "$image"
+          docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges \
+            --user "$(id -u):$(id -g)" \
+            --volume "$PWD:$PWD" --workdir "$PWD" \
+            --env HOME=/tmp/prismpm-home --env PRISMPM_EPHEMERAL_HOME=1 \
+            --env PYTHONDONTWRITEBYTECODE=1 --volume "$scratch:/tmp" \
+            "$image" bash -euc '
+              python3 --version
+              python3 scripts/ci/test_obligation_plan.py
+              cargo test --locked --offline -p xtask --bin xtask bootstrap::tests::dropped_native_coverage_plant_is_rejected -- --exact
+              cargo test --locked --offline -p xtask --bin xtask bootstrap::tests::bootstrap_admission_plants_are_rejected -- --exact
+            '
+          git diff --exit-code HEAD --
