@@ -164,6 +164,19 @@ class Unit:
         raise Refuse("struct without a layout", "a member the layout does not name")
 
 
+def list_items(init):
+    """The elements of an initializer list, in order; the members after the last are zero.
+    clang's JSON puts a list that has a filler (the value of every member no element gives) under
+    array_filler, the filler first and then every element, and leaves inner empty: `int a[6] = {1, 2}`
+    and `[4] = X` designators are written so. Read from inner alone, such a list was all zeros."""
+    if "array_filler" in init:
+        filler, *items = init["array_filler"]
+        if filler.get("kind") != "ImplicitValueInitExpr":
+            raise Refuse("initializer list", "a filler that is not zero")
+        return [c for c in items if c.get("kind")]
+    return [c for c in init.get("inner", []) if c.get("kind")]
+
+
 class Layouts:
     """Record layouts looked up by name. A struct with no tag that a typedef names is printed by clang under its
     place in the file; the typedef is met later, in the AST, so the name is resolved when it is asked for."""
@@ -256,7 +269,7 @@ class Function:
         name = self.fresh("m")
         cx.wrappers.append(("memory", name, f"(kFill {cx.memory} {lit(address)} (0 : UInt8) {size})"))
         cx.memory = name
-        items = [c for c in init.get("inner", []) if c.get("kind")]
+        items = list_items(init)
         if t.kind == "arr":
             element = self.unit.type(t.to)
             places = [(address + k * self.unit.size(element), element) for k in range(len(items))]
@@ -310,6 +323,8 @@ class Function:
         if kind == "UnaryOperator" and e.get("opcode") == "-":
             v = self.literal(e["inner"][0])
             return None if v is None else -v
+        if kind == "DeclRefExpr" and e["referencedDecl"].get("kind") == "EnumConstantDecl":
+            return self.unit.constants.get(e["referencedDecl"]["id"])
         return None
 
     def expr(self, e, cx):
@@ -853,7 +868,7 @@ class Function:
             if element.kind != "int":
                 raise Refuse("global variable", "constant data the lift does not work out")
             out = b""
-            for item in [c for c in init.get("inner", []) if c.get("kind")]:
+            for item in list_items(init):
                 v = 0 if item.get("kind") == "ImplicitValueInitExpr" else self.literal(item)
                 if v is None:
                     raise Refuse("global variable", "constant data the lift does not work out")

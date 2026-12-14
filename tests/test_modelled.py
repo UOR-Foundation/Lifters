@@ -513,6 +513,31 @@ class Gotos(unittest.TestCase):
             self.assertGreater(rows[name]["differ"], 0, name)
 
 
+class Tables(unittest.TestCase):
+    """A table given by a designated or short initializer list holds each named value, and zero elsewhere."""
+
+    def test_the_named_members_hold_their_values(self):
+        unit, nodes = modelled.load("clang", list(lift.DIALECT), "tests/c/tables.c", str(ROOT))
+        texts = {n["name"]: modelled.emit(unit, n)[1] for n in nodes}
+        self.assertIn("(8590131200 : UInt64)", texts["ftype"])   # by_type[2] = 3, [4] = 2: an enum's values, by designator
+        self.assertIn("(21474836483 : UInt64)", texts["short_at"])   # 3, 5, and the rest zero
+        self.assertIn("(9 : UInt64)", texts["local_designated"])
+
+    @unittest.skipUnless(agree.tools(), "UORC_MODELLED does not name the other lane's prelude and evaluator")
+    def test_they_answer_as_the_compiled_originals_do(self):
+        rows = {r["name"]: r for r in agree.check("tests/c/tables.c", str(ROOT))}
+        for name in ("ftype", "short_at", "local_designated"):
+            self.assertEqual(rows[name]["differ"], 0, name)
+            self.assertGreater(rows[name]["agree"], 0, name)
+
+    @unittest.skipUnless(agree.tools(), "UORC_MODELLED does not name the other lane's prelude and evaluator")
+    def test_a_table_read_as_zeros_is_seen(self):
+        def zeros(text):   # short_at: the table's first word stored as zero, as when its elements were not read
+            return text.replace("(21474836483 : UInt64)", "(0 : UInt64)") if "k_short_at" in text else text
+        rows = {r["name"]: r for r in agree.check("tests/c/tables.c", str(ROOT), change=zeros)}
+        self.assertGreater(rows["short_at"]["differ"], 0)
+
+
 class Pointers(unittest.TestCase):
     """A call through a pointer is the other lane's kCall: the callbacks map gives a stand-in taken to write nothing."""
 
@@ -536,7 +561,7 @@ class Checked(unittest.TestCase):
         import subprocess
         import tempfile
         lane = pathlib.Path(os.environ["UORC_MODELLED"])
-        for name in ("memory", "calls", "frame", "loops", "exprs", "globals", "switch", "pointers", "gotos"):
+        for name in ("memory", "calls", "frame", "loops", "exprs", "globals", "switch", "pointers", "gotos", "tables"):
             with self.subTest(name), tempfile.TemporaryDirectory() as tmp:
                 project = pathlib.Path(tmp) / "project"
                 shutil.copytree(lane / "project", project, ignore=shutil.ignore_patterns(".lexlean", ".lake", "src"))
