@@ -255,8 +255,10 @@ def mentioned(t, into):
             into.add(d["canonical"])
 
 
-def layouts(text, types, unnamed):
-    """clang's record layouts, each as its fields with offsets in bits; nested members keep the whole path as their name."""
+def layouts(text, types, unnamed, tagged=None):
+    """clang's record layouts, each as its fields with offsets in bits; nested members keep the whole path as their name.
+    tagged: a typedef of a struct with no tag, by its name, to that struct's name ("struct counter_t"): laid out late,
+    clang prints such a struct under the typedef's name alone."""
     out = {}
     for block in text.split("*** Dumping AST Record Layout")[1:]:
         lines = [re.match(r"\s*(\d+)(?::(\d*)-(\d*))?\s\|\s( *)(.*)$", ln) for ln in block.splitlines()]
@@ -269,6 +271,7 @@ def layouts(text, types, unnamed):
         if m:
             alias = unnamed.get((os.path.basename(m.group(2)), int(m.group(3)), int(m.group(4))))
             name = f"{m.group(1)} {alias}" if alias else name
+        name = (tagged or {}).get(name, name)
         fields, path = [], []
         for ln in lines[1:]:
             level, text_ = max(1, len(ln.group(4)) // 2), ln.group(5)
@@ -294,7 +297,7 @@ def probe_name(node):
     return None
 
 
-def record_layouts(compiler, flags, source, cwd, names, types, unnamed):
+def record_layouts(compiler, flags, source, cwd, names, types, unnamed, tagged):
     """clang's layout of each record names gives, laid out after the whole unit is read.
     -fdump-record-layouts-complete lays a record out where its definition closes, before an attribute
     written after the closing brace applies: a struct declared `{ ... } __attribute__((packed))`, as the
@@ -304,14 +307,14 @@ def record_layouts(compiler, flags, source, cwd, names, types, unnamed):
     tail = "".join(f"typedef char uorc_layout_{i}[sizeof({n})];\n" for i, n in enumerate(sorted(names)))
     text = '#include "' + str(source).replace("\\", "/") + '"\n' + tail
     return layouts(run(compiler, flags + ["-w", "-fsyntax-only", "-Xclang", "-fdump-record-layouts", "-x", "c", "-"], cwd,
-                       stdin=text.encode()), types, unnamed)
+                       stdin=text.encode()), types, unnamed, tagged)
 
 
 def table(compiler, flags, source, cwd=None, with_layouts=False, declared=False):
     """The rows of one translation unit. With declared, bodies are skipped: faster, every declared function is listed and "defined" is null."""
     cwd = cwd or os.getcwd()
     model = data_model(compiler, flags, cwd)
-    types, places, functions, unnamed, records, names = Types(model), Places(), {}, {}, {}, set()
+    types, places, functions, unnamed, records, names, tagged, tags = Types(model), Places(), {}, {}, {}, set(), {}, {}
     args = flags + ["-w", "-fsyntax-only"] + (["-Xclang", "-skip-function-bodies"] if declared else []) + ["-Xclang", "-ast-dump=json", source]
     for node, raw in top_level(compiler, args, cwd):
         places.see(node, raw)
@@ -324,8 +327,10 @@ def table(compiler, flags, source, cwd=None, with_layouts=False, declared=False)
             if owned in records:
                 unnamed[records[owned]] = node["name"]
                 names.add(node["name"])
+                tagged[node["name"]] = f"{tags[owned]} {node['name']}"
         elif kind == "RecordDecl" and not node.get("name") and node.get("_file"):
             records[node["id"]] = (os.path.basename(node["_file"]), node["_line"], node["_col"])
+            tags[node["id"]] = node.get("tagUsed", "struct")
         elif probe_name(node):
             names.add(probe_name(node))
         elif kind == "FunctionDecl" and not node.get("isImplicit"):
@@ -350,7 +355,7 @@ def table(compiler, flags, source, cwd=None, with_layouts=False, declared=False)
     rows = [{"row": "unit", "source": relative(source, cwd), "data_model": model, "functions": len(functions), "bodies": "skipped" if declared else "read"}]
     rows += sorted(functions.values(), key=lambda r: (r["file"] or "", r["line"] or 0, r["name"]))
     if with_layouts:
-        found = record_layouts(compiler, flags, source, cwd, names, types, unnamed)
+        found = record_layouts(compiler, flags, source, cwd, names, types, unnamed, tagged)
         rows += [found[name] for name in sorted(used) if name in found]
         for row in functions.values():
             for t in [row["result"]] + row["params"]:
