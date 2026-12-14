@@ -236,6 +236,13 @@ class Agree(unittest.TestCase):
         rows = {r["name"]: r for r in agree.check("tests/c/frame.c", str(ROOT), change=member)}
         self.assertGreater(rows["pair_first"]["differ"], 0)
 
+    def test_a_bool_parameter_is_sampled_only_as_a_bool(self):
+        # the original's _Bool holds 0 or 1 whatever the caller passed; a sample of 2 would be a value no call can give
+        rows = {r["name"]: r for r in agree.check("fixtures/booleans.c", str(ROOT))}
+        self.assertEqual((rows["as_count"]["verdict"], rows["as_count"]["differ"]), ("emitted", 0))
+        self.assertGreater(rows["as_count"]["agree"], 0)
+        self.assertEqual(rows["pick"]["differ"], 0)
+
     def test_a_call_that_traps_the_original_is_no_claim(self):
         rows = {r["name"]: r for r in agree.check("fixtures/refused.c", str(ROOT))}
         self.assertEqual((rows["divide"]["differ"], rows["shift_by"]["differ"]), (0, 0))
