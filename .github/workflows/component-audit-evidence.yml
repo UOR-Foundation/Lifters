@@ -26,15 +26,35 @@ jobs:
           trap 'rm -rf "$scratch"' EXIT
           df -h "$scratch"
           docker pull "$image"
-          docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges \
+          cid=$(docker run -d --network bridge --cap-drop ALL --security-opt no-new-privileges \
             --user "$(id -u):$(id -g)" \
             --volume "$PWD:$PWD" --workdir "$PWD" \
             --env HOME=/tmp/prismpm-home --env PRISMPM_EPHEMERAL_HOME=1 \
             --env PYTHONDONTWRITEBYTECODE=1 --volume "$scratch:/tmp" \
             "$image" bash -euc '
-              python3 --version
+              cargo fetch --locked
+              touch /tmp/closure-ready
+              for attempt in $(seq 1 120); do
+                test ! -f /tmp/closure-go || break
+                sleep 1
+              done
+              test -f /tmp/closure-go
+              node -e "if (Object.keys(require(\"os\").networkInterfaces()).some(x => x !== \"lo\")) process.exit(1)"
+              test ! -S /var/run/docker.sock
+              export CARGO_NET_OFFLINE=true
               python3 scripts/ci/test_obligation_plan.py
               cargo test --locked --offline -p xtask --bin xtask bootstrap::tests::dropped_native_coverage_plant_is_rejected -- --exact
               cargo test --locked --offline -p xtask --bin xtask bootstrap::tests::bootstrap_admission_plants_are_rejected -- --exact
-            '
+            ')
+          trap 'docker logs "$cid"; docker rm -f "$cid" >/dev/null; rm -rf "$scratch"' EXIT
+          for attempt in $(seq 1 600); do
+            if docker exec "$cid" test -f /tmp/closure-ready; then break; fi
+            test "$(docker inspect --format '{{.State.Running}}' "$cid")" = true
+            sleep 1
+          done
+          docker exec "$cid" test -f /tmp/closure-ready
+          docker network disconnect bridge "$cid"
+          test "$(docker inspect --format '{{len .NetworkSettings.Networks}}' "$cid")" = 0
+          docker exec "$cid" touch /tmp/closure-go
+          test "$(docker wait "$cid")" = 0
           git diff --exit-code HEAD --
