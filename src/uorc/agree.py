@@ -273,15 +273,20 @@ def fill(seed):
     return out
 
 
-def samples(name, widths, pointers, n):
-    """Arguments for the integer parameters: small values first, so an index stays inside its arena, then each width's ends."""
+def samples(name, widths, pointers, n, booleans=None):
+    """Arguments for the integer parameters: small values first, so an index stays inside its arena, then each width's ends.
+    A _Bool parameter (booleans[i]) is given 0 or 1 only: the original holds any other value passed to it as 1, so a
+    sample of 2 would be a call no caller can make."""
     rnd, out = random.Random(name), []
+    booleans = booleans or [False] * len(widths)
     for r in range(n):
         args = []
         for i, bits in enumerate(widths):
             m = 1 << bits
             pool = [0, 1, 2, 3, 5, 7, m - 1, m // 2, m // 2 - 1, 31, 32, 33, 63, 64, m - 2, rnd.randrange(m)]
             args.append(None if pointers[i] else pool[(r + 5 * i) % len(pool)] if r < 16 else rnd.randrange(m))
+            if booleans[i] and args[-1] is not None:
+                args[-1] = int(args[-1] != 0)
         out.append(args)
     return out
 
@@ -527,7 +532,8 @@ def check(source_path, cwd, vectors=24, change=None, calls=None, compiler=None, 
             emitted.append(texts[-1])   # the text evaluated, for a test that another command writes the same
         parms = [p for p in node.get("inner", []) if p.get("kind") == "ParmVarDecl"]
         pointers = [unit.type(p["type"]).kind == "ptr" for p in parms]
-        for args in samples(node["name"], widths[1:], pointers, vectors):
+        booleans = [getattr(unit.type(p["type"]), "name", None) == "_Bool" for p in parms]
+        for args in samples(node["name"], widths[1:], pointers, vectors, booleans):
             plans.append((node, widths[0], [(p["type"]["qualType"], a) for p, a in zip(parms, args)]))
             owners.append((row, name))
     source, recorded, cannot = recorders(unit, functions, {r["name"] for r in rows if r["verdict"] == "emitted"},
