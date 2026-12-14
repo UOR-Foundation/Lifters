@@ -1,4 +1,15 @@
+<picture>
+  <source srcset="assets/readme-banner.webp" type="image/webp">
+  <img src="assets/readme-banner.png" alt="UOPython: Python to LexLean, with the UOR Foundation prism emblem and spectrum.">
+</picture>
+
 # UOPython
+
+When reviewing Python code, distinguish what has been modeled from what is merely sampled or unsupported.
+
+[Try it](#try-it) · [What it contains](#what-it-contains) · [The route table](#the-route-table) · [The lift](#the-lift) · [Prover limits found](#prover-limits-found) · [Prism template](#prism-template) · [Everyday commands](#everyday-commands) · [For coding agents](#for-coding-agents) · [Repository layout](#repository-layout)
+
+[![License: MIT OR Apache-2.0](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-718096)](LICENSE-MIT) [![Verification scope](https://img.shields.io/badge/evidence-verification-718096)](VERIFICATION.md)
 
 Understand what your Python code does, and what has actually been checked.
 
@@ -17,6 +28,16 @@ is to Rust. It reads a Python project and turns it into a source-linked
 > records what was modeled and checked, and what still needs review. A lifted
 > function is held to CPython on sampled inputs, boundaries first. That is
 > differential evidence that Lean's kernel checks, not a proof for every input.
+
+## Evaluate the route-only path
+
+From a source checkout, using Python 3.11 or later and a POSIX shell:
+
+```sh
+printf 'def-body' | PYTHONPATH=src python -m uopython route
+```
+
+Expected first line: `route UP-R13`. Earlier source `01be9383` passed 3/3 route parity tests on Python 3.12, but its full native suite passed only 16/19; see [#1](https://github.com/UOR-Foundation/UOPython/issues/1). The source at `7a4efd54` was subsequently qualified on CPython 3.11.18: 49 Python tests, 702 kernel theorems and 39 acceptance vectors passed using Prism SDK 0.11.14 (see [qualification evidence](https://github.com/UOR-Foundation/UOPython/issues/1#issuecomment-7685792126)). Cross-version frontier identity compatibility remains open in [#5](https://github.com/UOR-Foundation/UOPython/issues/5); the 3.11 qualification is not a claim that newer interpreters reproduce the same identities.
 
 ## Try it
 
