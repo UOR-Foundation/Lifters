@@ -261,9 +261,6 @@ def layouts(text, types, unnamed, tagged=None):
     clang prints such a struct under the typedef's name alone."""
     out = {}
     for block in text.split("*** Dumping AST Record Layout")[1:]:
-        # laid out late, a struct with no tag inside another is printed as `struct cell::(unnamed at ...)`; the AST
-        # names it `struct (unnamed at ...)`
-        block = re.sub(r"(?:\w+::)+(?=\((?:unnamed|anonymous) at )", "", block)
         lines = [re.match(r"\s*(\d+)(?::(\d*)-(\d*))?\s\|\s( *)(.*)$", ln) for ln in block.splitlines()]
         lines = [m for m in lines if m]
         size = re.search(r"\[sizeof=(\d+)(?:, dsize=\d+)?, align=(\d+)", block)
@@ -274,7 +271,7 @@ def layouts(text, types, unnamed, tagged=None):
         if m:
             alias = unnamed.get((os.path.basename(m.group(2)), int(m.group(3)), int(m.group(4))))
             name = f"{m.group(1)} {alias}" if alias else name
-        name = (tagged or {}).get(name, name)
+        name = place_name((tagged or {}).get(name, name))
         fields, path = [], []
         for ln in lines[1:]:
             level, text_ = max(1, len(ln.group(4)) // 2), ln.group(5)
@@ -291,6 +288,27 @@ def layouts(text, types, unnamed, tagged=None):
                            "signed": d["signed"], "bit_field": bit is not None})
         out[name] = {"row": "struct", "name": name, "size_bits": 8 * int(size.group(1)), "align_bits": 8 * int(size.group(2)), "fields": fields}
     return out
+
+
+def place_name(name):
+    """A struct or union with no tag, named by where it is written: its kind, the file's base name, line and column.
+    clang spells such a name differently by version and by where it is printed (`struct (unnamed at f.c:3:2)`,
+    `struct cell::(unnamed at ./f.c:3:2)`, `(unnamed struct at ...)`); the place is what every spelling gives."""
+    m = re.match(r"^(struct|union) (?:\w+::)*\((?:unnamed|anonymous)(?: struct| union)? at (.+):(\d+):(\d+)\)$", name)
+    return f"{m.group(1)} (unnamed at {os.path.basename(m.group(2).replace(chr(92), '/'))}:{m.group(3)}:{m.group(4)})" if m else name
+
+
+class ByPlace(dict):
+    """Record layouts, looked up by place_name: an unnamed record is found however its name is spelled."""
+
+    def __contains__(self, name):
+        return dict.__contains__(self, place_name(name))
+
+    def __getitem__(self, name):
+        return dict.__getitem__(self, place_name(name))
+
+    def get(self, name, default=None):
+        return dict.get(self, place_name(name), default)
 
 
 def probe_name(node):
@@ -310,10 +328,7 @@ def record_layouts(compiler, flags, source, cwd, names, types, unnamed, tagged):
     tail = "".join(f"typedef char uorc_layout_{i}[sizeof({n})];\n" for i, n in enumerate(sorted(names)))
     text = '#include "' + str(source).replace("\\", "/") + '"\n' + tail
     dump = run(compiler, flags + ["-w", "-fsyntax-only", "-Xclang", "-fdump-record-layouts", "-x", "c", "-"], cwd, stdin=text.encode())
-    # included from standard input, the unit itself is named ./SOURCE; read directly, as the AST read it, SOURCE
-    path = str(source).replace("\\", "/")
-    dump = dump.replace(f" at ./{path}:", f" at {path}:")
-    return layouts(dump, types, unnamed, tagged)
+    return ByPlace(layouts(dump, types, unnamed, tagged))
 
 
 def table(compiler, flags, source, cwd=None, with_layouts=False, declared=False):
