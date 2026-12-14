@@ -1,4 +1,15 @@
+<picture>
+  <source srcset="assets/readme-banner.webp" type="image/webp">
+  <img src="assets/readme-banner.png" alt="UORJ: JavaScript & TypeScript to LexLean, with the UOR Foundation prism emblem and spectrum.">
+</picture>
+
 # UORJ
+
+A JavaScript reviewer needs to distinguish modeled behavior, runtime-dependent semantics, and effects the model refuses.
+
+[Try it](#try-it) · [What it contains](#what-it-contains) · [The route table](#the-route-table) · [The lift](#the-lift) · [Prism template](#prism-template) · [Repository layout](#repository-layout)
+
+[![License: MIT OR Apache-2.0](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-718096)](LICENSE-MIT) [![Verification scope](https://img.shields.io/badge/evidence-verification-718096)](VERIFICATION.md)
 
 Understand what your JavaScript does, and what has actually been checked.
 
@@ -27,6 +38,16 @@ JavaScript project and turns it into a source-linked
 > (at most 2^53 - 1 in size); each lifted row that computes with numbers says
 > so in `frontier.toml`.
 
+## Evaluate the route-only path
+
+From a source checkout (Node 22 or later):
+
+```sh
+node --test tests/routes.test.mjs
+```
+
+Expected: three passing route parity tests. The earlier governance pilot exposed three product defects, tracked in [#5](https://github.com/UOR-Foundation/UORJ/issues/5). [Repair #6](https://github.com/UOR-Foundation/UORJ/pull/6) subsequently passed 14/14 JavaScript tests, 261/261 kernel theorems, 42/42 acceptance vectors and a planted-defect rejection/restoration test with the pinned SDK. See [the qualification evidence](TEMPLATE-VERIFICATION.md); sampled evidence does not prove arbitrary JavaScript programs correct.
+
 ## Try it
 
 ```sh
@@ -49,7 +70,7 @@ npm test
 | Lift | `src/uorj/lift.mjs` | TypeScript's syntax tree and checker to LexLean: number, string and boolean values. |
 | Runtime models | `app/src/JsNum.lex.tex`, `JsStr.lex.tex` | JavaScript's safe integers (remainder with the dividend's sign, negative zero as zero) and strings as UTF-16 code units (length, order by code unit, `trim` over ECMAScript's white space, the text of a number), each held to Node (`UJ-10`). |
 | Register | `frontier.toml` | Every function by the BLAKE3 kappa of its question: lifted, residue, foreign or effect, with ranked constructs. |
-| First lift | `model/first.js`, `app/src/Lifted.lex.tex` | Thirteen plain functions written here. Eight lift (`UJ-09`); five are refused, each by its own cause. |
+| First lift | `model/first.js`, `app/src/Lifted.lex.tex` | 23 functions in the current fixture; 16 lift and seven are refused, each by its own cause (`UJ-09`). |
 
 ## The route table
 
@@ -93,8 +114,8 @@ and Node's answer decides.
 Measured, not claimed:
 
 - **This repository's `model/first.js`:** 16 of 23 functions lifted, 215 Node
-  vectors, each replayed in Node against the lifted definitions; not yet
-  kernel-checked since values and nested functions were added. The other seven
+  vectors, each replayed in Node against the lifted definitions and
+  kernel-checked in the qualified repair referenced above. The other seven
   are refused as `float`, `loop`, `mutation`, `type`, an `Async effect`, and two
   outer functions that pass a callback as a value.
 - **[transformers.js](https://github.com/huggingface/transformers.js) at
