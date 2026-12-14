@@ -232,7 +232,10 @@ class Agree(unittest.TestCase):
         def member(text):     # member b of a local struct read at member a's offset
             return re.sub(r"\(kAdd (\(\d+ : UInt64\)) \(4 : UInt64\)\)", r"\1", text) if "k_pair_first_u0" in text else text
         rows = {r["name"]: r for r in agree.check("tests/c/frame.c", str(ROOT), change=unfilled)}
-        self.assertEqual((rows["zeroed"]["agree"], rows["zeroed"]["differ"]), (0, 0))   # the defect shows as no claim on every call
+        # the defect is never a wrong answer: a call that reads a member the fill alone set is no claim; one that reads
+        # only a[0], written by its element, and a[3], written by the call, still agrees
+        self.assertEqual(rows["zeroed"]["differ"], 0)
+        self.assertGreater(rows["zeroed"]["no_claim"], 0)
         rows = {r["name"]: r for r in agree.check("tests/c/frame.c", str(ROOT), change=member)}
         self.assertGreater(rows["pair_first"]["differ"], 0)
 
