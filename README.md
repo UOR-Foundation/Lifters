@@ -1,11 +1,22 @@
+<picture>
+  <source srcset="assets/readme-banner.webp" type="image/webp">
+  <img src="assets/readme-banner.png" alt="UORC: C to LexLean, with the UOR Foundation prism emblem and spectrum.">
+</picture>
+
 # UORC
+
+C code can hide behavior in implicit conversions and target-specific semantics. UORC records supported interpretations and refusals.
+
+[Try it](#try-it) · [What it reads, and why the source](#what-it-reads-and-why-the-source) · [What it contains](#what-it-contains) · [The lift](#the-lift) · [The signature table](#the-signature-table) · [What it does not do yet](#what-it-does-not-do-yet) · [Licence](#licence) · [The refusal register](#the-refusal-register) · [A whole folder at once](#a-whole-folder-at-once) · [Calls as theorems: uorc prove](#calls-as-theorems-uorc-prove) · [The memory emitter](#the-memory-emitter)
+
+[![License: MIT OR Apache-2.0](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-718096)](LICENSE-MIT) [![Verification scope](https://img.shields.io/badge/evidence-verification-718096)](VERIFICATION.md)
 
 Understand what your C code does, and what has actually been checked.
 
 UORC is to C what [UORust](https://github.com/UOR-Foundation/UORust) is to Rust
 and [UOPython](https://github.com/UOR-Foundation/UOPython) is to Python. It
 reads a C project and turns it into a source-linked
-[Prism](https://github.com/UOR-Foundation/template) model. Its contract is
+[Prism model](https://github.com/UOR-Foundation/prismpm). Its contract is
 **route, admit or refuse**, never guess:
 
 - A fact with a supported, unambiguous route becomes a model record.
@@ -18,6 +29,16 @@ reads a C project and turns it into a source-linked
 > is held to the original, compiled by clang, on sampled inputs, boundaries
 > first. That is differential evidence that Lean's kernel checks, not a proof
 > for every input.
+
+## Evaluate the route-only path
+
+From a source checkout, using Python 3.11 or later and a POSIX shell:
+
+```sh
+printf 'function-body' | PYTHONPATH=src python -m uorc route
+```
+
+Expected first line: `route UC-R14`. Earlier source `39d358ed` passed 3/3 route parity tests on Python 3.12. The source at `f9681ee` was qualified with Clang 20.1.2, pinned modelled-lift inputs, LexLean 0.4.6 and prism-code 0.11.14: 92 native tests (no skips), 226 kernel theorems and 40 acceptance vectors passed. These results apply to that source and environment, not arbitrary C programs or newer toolchain versions.
 
 ## Try it
 
