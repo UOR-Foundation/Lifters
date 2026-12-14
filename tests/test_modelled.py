@@ -238,7 +238,12 @@ class Agree(unittest.TestCase):
 
     def test_a_bool_parameter_is_sampled_only_as_a_bool(self):
         # the original's _Bool holds 0 or 1 whatever the caller passed; a sample of 2 would be a value no call can give
-        rows = {r["name"]: r for r in agree.check("fixtures/booleans.c", str(ROOT))}
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:   # written here, not in a folder every function of which is lifted
+            (pathlib.Path(tmp) / "booleans.c").write_text(
+                "int as_count(_Bool b, int x)\n{\n\treturn b + x;\n}\n\n"
+                "int pick(_Bool on, int a, int b)\n{\n\treturn on ? a : b;\n}\n", encoding="utf-8")
+            rows = {r["name"]: r for r in agree.check("booleans.c", tmp)}
         self.assertEqual((rows["as_count"]["verdict"], rows["as_count"]["differ"]), ("emitted", 0))
         self.assertGreater(rows["as_count"]["agree"], 0)
         self.assertEqual(rows["pick"]["differ"], 0)
