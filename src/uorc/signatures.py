@@ -261,6 +261,9 @@ def layouts(text, types, unnamed, tagged=None):
     clang prints such a struct under the typedef's name alone."""
     out = {}
     for block in text.split("*** Dumping AST Record Layout")[1:]:
+        # laid out late, a struct with no tag inside another is printed as `struct cell::(unnamed at ...)`; the AST
+        # names it `struct (unnamed at ...)`
+        block = re.sub(r"(?:\w+::)+(?=\((?:unnamed|anonymous) at )", "", block)
         lines = [re.match(r"\s*(\d+)(?::(\d*)-(\d*))?\s\|\s( *)(.*)$", ln) for ln in block.splitlines()]
         lines = [m for m in lines if m]
         size = re.search(r"\[sizeof=(\d+)(?:, dsize=\d+)?, align=(\d+)", block)
@@ -306,8 +309,11 @@ def record_layouts(compiler, flags, source, cwd, names, types, unnamed, tagged):
     size, which lays it out as written."""
     tail = "".join(f"typedef char uorc_layout_{i}[sizeof({n})];\n" for i, n in enumerate(sorted(names)))
     text = '#include "' + str(source).replace("\\", "/") + '"\n' + tail
-    return layouts(run(compiler, flags + ["-w", "-fsyntax-only", "-Xclang", "-fdump-record-layouts", "-x", "c", "-"], cwd,
-                       stdin=text.encode()), types, unnamed, tagged)
+    dump = run(compiler, flags + ["-w", "-fsyntax-only", "-Xclang", "-fdump-record-layouts", "-x", "c", "-"], cwd, stdin=text.encode())
+    # included from standard input, the unit itself is named ./SOURCE; read directly, as the AST read it, SOURCE
+    path = str(source).replace("\\", "/")
+    dump = dump.replace(f" at ./{path}:", f" at {path}:")
+    return layouts(dump, types, unnamed, tagged)
 
 
 def table(compiler, flags, source, cwd=None, with_layouts=False, declared=False):
