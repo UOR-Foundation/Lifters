@@ -74,10 +74,10 @@ def process(compiler, args, cwd, **kw):
     return prefix + [compiler] + args, {"cwd": cwd, **kw}
 
 
-def run(compiler, args, cwd):
+def run(compiler, args, cwd, stdin=b""):
     cmd, kw = process(compiler, args, cwd)
     for attempt in range(4):
-        r = subprocess.run(cmd, input=b"", capture_output=True, **kw)
+        r = subprocess.run(cmd, input=stdin, capture_output=True, **kw)
         if r.returncode == 0 or cmd[0] != "wsl" or r.stderr.strip():
             break   # an answer from the compiler; a WSL that did not start says nothing on stderr, and is asked again
         import time
@@ -287,11 +287,31 @@ def layouts(text, types, unnamed):
     return out
 
 
+def probe_name(node):
+    """The name a complete struct or union is asked for by at file scope: its tag, or None."""
+    if node.get("kind") == "RecordDecl" and node.get("name") and node.get("completeDefinition"):
+        return f"{node.get('tagUsed', 'struct')} {node['name']}"
+    return None
+
+
+def record_layouts(compiler, flags, source, cwd, names, types, unnamed):
+    """clang's layout of each record names gives, laid out after the whole unit is read.
+    -fdump-record-layouts-complete lays a record out where its definition closes, before an attribute
+    written after the closing brace applies: a struct declared `{ ... } __attribute__((packed))`, as the
+    kernel writes them, is printed unpacked, and sizeof in the same unit is then wrong too (clang 22.1.8,
+    measured; tests/c/packed.c). Here the unit is included whole and each record is then asked for its
+    size, which lays it out as written."""
+    tail = "".join(f"typedef char uorc_layout_{i}[sizeof({n})];\n" for i, n in enumerate(sorted(names)))
+    text = '#include "' + str(source).replace("\\", "/") + '"\n' + tail
+    return layouts(run(compiler, flags + ["-w", "-fsyntax-only", "-Xclang", "-fdump-record-layouts", "-x", "c", "-"], cwd,
+                       stdin=text.encode()), types, unnamed)
+
+
 def table(compiler, flags, source, cwd=None, with_layouts=False, declared=False):
     """The rows of one translation unit. With declared, bodies are skipped: faster, every declared function is listed and "defined" is null."""
     cwd = cwd or os.getcwd()
     model = data_model(compiler, flags, cwd)
-    types, places, functions, unnamed, records = Types(model), Places(), {}, {}, {}
+    types, places, functions, unnamed, records, names = Types(model), Places(), {}, {}, {}, set()
     args = flags + ["-w", "-fsyntax-only"] + (["-Xclang", "-skip-function-bodies"] if declared else []) + ["-Xclang", "-ast-dump=json", source]
     for node, raw in top_level(compiler, args, cwd):
         places.see(node, raw)
@@ -303,8 +323,11 @@ def table(compiler, flags, source, cwd=None, with_layouts=False, declared=False)
             owned = next((c.get("ownedTagDecl", {}).get("id") for c in node.get("inner", []) if c.get("ownedTagDecl")), None)
             if owned in records:
                 unnamed[records[owned]] = node["name"]
+                names.add(node["name"])
         elif kind == "RecordDecl" and not node.get("name") and node.get("_file"):
             records[node["id"]] = (os.path.basename(node["_file"]), node["_line"], node["_col"])
+        elif probe_name(node):
+            names.add(probe_name(node))
         elif kind == "FunctionDecl" and not node.get("isImplicit"):
             body = any(c.get("kind") == "CompoundStmt" for c in node.get("inner", []))
             if not body and not declared:
@@ -327,7 +350,7 @@ def table(compiler, flags, source, cwd=None, with_layouts=False, declared=False)
     rows = [{"row": "unit", "source": relative(source, cwd), "data_model": model, "functions": len(functions), "bodies": "skipped" if declared else "read"}]
     rows += sorted(functions.values(), key=lambda r: (r["file"] or "", r["line"] or 0, r["name"]))
     if with_layouts:
-        found = layouts(run(compiler, flags + ["-w", "-fsyntax-only", "-Xclang", "-fdump-record-layouts-complete", source], cwd), types, unnamed)
+        found = record_layouts(compiler, flags, source, cwd, names, types, unnamed)
         rows += [found[name] for name in sorted(used) if name in found]
         for row in functions.values():
             for t in [row["result"]] + row["params"]:

@@ -1199,7 +1199,7 @@ def load(compiler, flags, source, cwd, headers=False):
     cwd = cwd or os.getcwd()
     types = signatures.Types(signatures.data_model(compiler, flags, cwd))
     places, unnamed, records, enums, constants, functions, declared, defined = signatures.Places(), {}, {}, {}, {}, [], set(), set()
-    decls, globals_, referenced, everywhere = {}, {}, set(), set()
+    decls, globals_, referenced, everywhere, names = {}, {}, set(), set(), set()
     main = signatures.relative(source, cwd)
     for node, raw in signatures.top_level(compiler, flags + ["-w", "-fsyntax-only", "-Xclang", "-ast-dump=json", source], cwd):
         places.see(node, raw)
@@ -1211,6 +1211,9 @@ def load(compiler, flags, source, cwd, headers=False):
             owned = next((c.get("ownedTagDecl", {}).get("id") for c in node.get("inner", []) if c.get("ownedTagDecl")), None)
             if owned in records:
                 unnamed[records[owned]] = node["name"]
+                names.add(node["name"])
+        elif signatures.probe_name(node):
+            names.add(signatures.probe_name(node))
         elif kind == "RecordDecl" and not node.get("name") and node.get("_file"):
             import os
             records[node["id"]] = (os.path.basename(node["_file"]), node["_line"], node["_col"])
@@ -1235,8 +1238,7 @@ def load(compiler, flags, source, cwd, headers=False):
                     referenced.add(n["referencedDecl"]["name"])
             if headers or signatures.relative(node["_file"], cwd) == main:
                 functions.append(node)
-    text = signatures.run(compiler, flags + ["-w", "-fsyntax-only", "-Xclang", "-fdump-record-layouts-complete", source], cwd)
-    unit = Unit(types, signatures.layouts(text, types, unnamed), enums, constants)
+    unit = Unit(types, signatures.record_layouts(compiler, flags, source, cwd, names, types, unnamed), enums, constants)
     unit.globals = globals_
     unit.decls = decls   # each function's declaration as the file sees it: what a recorder of calls needs to stand in for it
     unit.absent = declared - defined   # declared in the file itself and given no body anywhere in the unit
