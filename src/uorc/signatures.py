@@ -74,10 +74,10 @@ def process(compiler, args, cwd, **kw):
     return prefix + [compiler] + args, {"cwd": cwd, **kw}
 
 
-def run(compiler, args, cwd):
+def run(compiler, args, cwd, stdin=b""):
     cmd, kw = process(compiler, args, cwd)
     for attempt in range(4):
-        r = subprocess.run(cmd, input=b"", capture_output=True, **kw)
+        r = subprocess.run(cmd, input=stdin, capture_output=True, **kw)
         if r.returncode == 0 or cmd[0] != "wsl" or r.stderr.strip():
             break   # an answer from the compiler; a WSL that did not start says nothing on stderr, and is asked again
         import time
@@ -255,8 +255,10 @@ def mentioned(t, into):
             into.add(d["canonical"])
 
 
-def layouts(text, types, unnamed):
-    """clang's record layouts, each as its fields with offsets in bits; nested members keep the whole path as their name."""
+def layouts(text, types, unnamed, tagged=None):
+    """clang's record layouts, each as its fields with offsets in bits; nested members keep the whole path as their name.
+    tagged: a typedef of a struct with no tag, by its name, to that struct's name ("struct counter_t"): laid out late,
+    clang prints such a struct under the typedef's name alone."""
     out = {}
     for block in text.split("*** Dumping AST Record Layout")[1:]:
         lines = [re.match(r"\s*(\d+)(?::(\d*)-(\d*))?\s\|\s( *)(.*)$", ln) for ln in block.splitlines()]
@@ -269,6 +271,7 @@ def layouts(text, types, unnamed):
         if m:
             alias = unnamed.get((os.path.basename(m.group(2)), int(m.group(3)), int(m.group(4))))
             name = f"{m.group(1)} {alias}" if alias else name
+        name = place_name((tagged or {}).get(name, name))
         fields, path = [], []
         for ln in lines[1:]:
             level, text_ = max(1, len(ln.group(4)) // 2), ln.group(5)
@@ -287,11 +290,52 @@ def layouts(text, types, unnamed):
     return out
 
 
+def place_name(name):
+    """A struct or union with no tag, named by where it is written: its kind, the file's base name, line and column.
+    clang spells such a name differently by version and by where it is printed (`struct (unnamed at f.c:3:2)`,
+    `struct cell::(unnamed at ./f.c:3:2)`, `(unnamed struct at ...)`); the place is what every spelling gives."""
+    m = re.match(r"^(struct|union) (?:\w+::)*\((?:unnamed|anonymous)(?: struct| union)? at (.+):(\d+):(\d+)\)$", name)
+    return f"{m.group(1)} (unnamed at {os.path.basename(m.group(2).replace(chr(92), '/'))}:{m.group(3)}:{m.group(4)})" if m else name
+
+
+class ByPlace(dict):
+    """Record layouts, looked up by place_name: an unnamed record is found however its name is spelled."""
+
+    def __contains__(self, name):
+        return dict.__contains__(self, place_name(name))
+
+    def __getitem__(self, name):
+        return dict.__getitem__(self, place_name(name))
+
+    def get(self, name, default=None):
+        return dict.get(self, place_name(name), default)
+
+
+def probe_name(node):
+    """The name a complete struct or union is asked for by at file scope: its tag, or None."""
+    if node.get("kind") == "RecordDecl" and node.get("name") and node.get("completeDefinition"):
+        return f"{node.get('tagUsed', 'struct')} {node['name']}"
+    return None
+
+
+def record_layouts(compiler, flags, source, cwd, names, types, unnamed, tagged):
+    """clang's layout of each record names gives, laid out after the whole unit is read.
+    -fdump-record-layouts-complete lays a record out where its definition closes, before an attribute
+    written after the closing brace applies: a struct declared `{ ... } __attribute__((packed))`, as the
+    kernel writes them, is printed unpacked, and sizeof in the same unit is then wrong too (clang 22.1.8,
+    measured; tests/c/packed.c). Here the unit is included whole and each record is then asked for its
+    size, which lays it out as written."""
+    tail = "".join(f"typedef char uorc_layout_{i}[sizeof({n})];\n" for i, n in enumerate(sorted(names)))
+    text = '#include "' + str(source).replace("\\", "/") + '"\n' + tail
+    dump = run(compiler, flags + ["-w", "-fsyntax-only", "-Xclang", "-fdump-record-layouts", "-x", "c", "-"], cwd, stdin=text.encode())
+    return ByPlace(layouts(dump, types, unnamed, tagged))
+
+
 def table(compiler, flags, source, cwd=None, with_layouts=False, declared=False):
     """The rows of one translation unit. With declared, bodies are skipped: faster, every declared function is listed and "defined" is null."""
     cwd = cwd or os.getcwd()
     model = data_model(compiler, flags, cwd)
-    types, places, functions, unnamed, records = Types(model), Places(), {}, {}, {}
+    types, places, functions, unnamed, records, names, tagged, tags = Types(model), Places(), {}, {}, {}, set(), {}, {}
     args = flags + ["-w", "-fsyntax-only"] + (["-Xclang", "-skip-function-bodies"] if declared else []) + ["-Xclang", "-ast-dump=json", source]
     for node, raw in top_level(compiler, args, cwd):
         places.see(node, raw)
@@ -303,8 +347,13 @@ def table(compiler, flags, source, cwd=None, with_layouts=False, declared=False)
             owned = next((c.get("ownedTagDecl", {}).get("id") for c in node.get("inner", []) if c.get("ownedTagDecl")), None)
             if owned in records:
                 unnamed[records[owned]] = node["name"]
+                names.add(node["name"])
+                tagged[node["name"]] = f"{tags[owned]} {node['name']}"
         elif kind == "RecordDecl" and not node.get("name") and node.get("_file"):
             records[node["id"]] = (os.path.basename(node["_file"]), node["_line"], node["_col"])
+            tags[node["id"]] = node.get("tagUsed", "struct")
+        elif probe_name(node):
+            names.add(probe_name(node))
         elif kind == "FunctionDecl" and not node.get("isImplicit"):
             body = any(c.get("kind") == "CompoundStmt" for c in node.get("inner", []))
             if not body and not declared:
@@ -327,7 +376,7 @@ def table(compiler, flags, source, cwd=None, with_layouts=False, declared=False)
     rows = [{"row": "unit", "source": relative(source, cwd), "data_model": model, "functions": len(functions), "bodies": "skipped" if declared else "read"}]
     rows += sorted(functions.values(), key=lambda r: (r["file"] or "", r["line"] or 0, r["name"]))
     if with_layouts:
-        found = layouts(run(compiler, flags + ["-w", "-fsyntax-only", "-Xclang", "-fdump-record-layouts-complete", source], cwd), types, unnamed)
+        found = record_layouts(compiler, flags, source, cwd, names, types, unnamed, tagged)
         rows += [found[name] for name in sorted(used) if name in found]
         for row in functions.values():
             for t in [row["result"]] + row["params"]:
