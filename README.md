@@ -269,6 +269,13 @@ extern variable some body names gets weak storage. A unit whose harness does not
 with clang's first error line. Nothing is written but the `--calls` folder and the counts. On
 `tests/c/kunit` (a kernel-shaped unit written for the tests): 4 of 4 emitted, 96 calls agree, 0 differ.
 
+A pointer argument leads to sample memory of the shape its type says: the object itself (at most 1,536
+bytes of it, at least 64), and after it one object for each type its pointers lead to that the function
+points at, at most 2,048 bytes together. Such a pointer is null in one call of eight. A chain of one type
+ends after its second object, a list's head starts as an empty list, and bytes a string may be read from
+hold a zero. Every other pointer keeps random bytes and leads nowhere. `prove` states no call whose
+sample memory is over 384 bytes.
+
 For calls, `agree` renames each call site in the emitted functions to a recorder, which prints the
 callee's arguments, the bytes it wrote into the arenas and its result; the model's imports are answered
 from those records, as the other lane's driver answers them.

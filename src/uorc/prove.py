@@ -27,6 +27,7 @@ from . import agree, blake3, modelled, project
 
 PER_FUNCTION = 4   # the first samples are the boundaries: equal values, the types' ends
 FUEL = 65535       # numerals from 65,536 to 16,777,216 exhaust verify's memory (LexLean issue 694); a loop needing more is refused
+STATED = 384       # the bytes of sample memory a theorem writes out, before the call and after
 CALLBACKS = "(Map UInt64 (Fn (UInt64) (Fn (UInt64) (Fn (UInt64) (Fn (UInt64) (Fn (UInt64) (Fn (UInt64) UInt64)))))))"
 
 HELPERS = """
@@ -80,9 +81,7 @@ def memory_literal(entries):
 def statement(call):
     """(theorem name stem, statement text) of one agreeing call."""
     base, regs = call["base"], call["registers"]
-    span = agree.ARENA * agree.SLOTS
-    slots = sorted({(r - base) // agree.ARENA for r in regs if base <= r < base + span})   # the arenas a pointer argument names
-    used = [i for k in slots for i in range(k * agree.ARENA, (k + 1) * agree.ARENA)]
+    used = [i for start, size in call["windows"] for i in range(start, start + size)]   # the memory each pointer argument names
     before = {base + i: call["before"][i] for i in used}
     after = {base + i: call["after"][i] for i in used}
     for address, was, now in call["shown"]:
@@ -110,6 +109,9 @@ def theorems(calls, per_function=PER_FUNCTION):
             why[name] = "it calls through a pointer"
             continue
         if call["verdict"] != "agree" or call["after"] is None:
+            continue
+        if sum(size for _, size in call["windows"]) > STATED:
+            why[name] = f"its sample memory is over {STATED} bytes: too large to write as a literal"
             continue
         mine = out.setdefault(name, [])
         if len(mine) < per_function:
