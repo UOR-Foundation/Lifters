@@ -541,6 +541,30 @@ class Tables(unittest.TestCase):
         self.assertGreater(rows["short_at"]["differ"], 0)
 
 
+class Packed(unittest.TestCase):
+    """A struct packed by an attribute after its closing brace is laid out packed: clang's layout is read after the unit."""
+
+    def test_members_sit_where_the_packing_puts_them(self):
+        unit, _ = modelled.load("clang", list(lift.DIALECT), "tests/c/packed.c", str(ROOT))
+        self.assertEqual(unit.size(unit.type("struct screen")), 11)
+        self.assertEqual((unit.field("struct params", "rsdp"), unit.field("struct params", "tail")), (12, 20))
+        self.assertEqual(unit.size(unit.type("struct params")), 24)
+
+    @unittest.skipUnless(agree.tools(), "UORC_MODELLED does not name the other lane's prelude and evaluator")
+    def test_they_answer_as_the_compiled_originals_do(self):
+        rows = {r["name"]: r for r in agree.check("tests/c/packed.c", str(ROOT))}
+        for name in ("get_rsdp", "set_rsdp", "get_tail", "screen_end"):
+            self.assertEqual(rows[name]["differ"], 0, name)
+            self.assertGreater(rows[name]["agree"], 0, name)
+
+    @unittest.skipUnless(agree.tools(), "UORC_MODELLED does not name the other lane's prelude and evaluator")
+    def test_a_member_read_where_alignment_would_put_it_is_seen(self):
+        def aligned(text):   # get_rsdp: the member read at 16, where an unpacked struct would hold it
+            return text.replace("(12 : UInt64)", "(16 : UInt64)") if "k_get_rsdp" in text else text
+        rows = {r["name"]: r for r in agree.check("tests/c/packed.c", str(ROOT), change=aligned)}
+        self.assertGreater(rows["get_rsdp"]["differ"], 0)
+
+
 class Pointers(unittest.TestCase):
     """A call through a pointer is the other lane's kCall: the callbacks map gives a stand-in taken to write nothing."""
 
@@ -564,7 +588,7 @@ class Checked(unittest.TestCase):
         import subprocess
         import tempfile
         lane = pathlib.Path(os.environ["UORC_MODELLED"])
-        for name in ("memory", "calls", "frame", "loops", "exprs", "globals", "switch", "pointers", "gotos", "tables"):
+        for name in ("memory", "calls", "frame", "loops", "exprs", "globals", "switch", "pointers", "gotos", "packed", "tables"):
             with self.subTest(name), tempfile.TemporaryDirectory() as tmp:
                 project = pathlib.Path(tmp) / "project"
                 shutil.copytree(lane / "project", project, ignore=shutil.ignore_patterns(".lexlean", ".lake", "src"))
