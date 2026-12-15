@@ -449,7 +449,8 @@ class KernelUnits(unittest.TestCase):
         self.assertEqual(files, sorted(f"{r['name']}.calls" for r in rows if r["agree"] + r["differ"] + r["no_claim"]))
         self.assertEqual({n: v for n, v in judged.items() if v == (24, 0)},
                          {n: (24, 0) for n in ("bump", "scale", "from_base", "below_zero", "steps",
-                                               "counted", "none_given", "five", "use_five", "main")})
+                                               "counted", "none_given", "five", "use_five", "main",
+                                               "through_helper", "chilly", "tally")})   # these three by a stand-in's answers
         self.assertEqual((judged["drop_pair"], judged["wrap_2"]), ((0, 0), (0, 0)))
         by = {r["name"]: r for r in rows}
         self.assertEqual((by["depth"]["agree"], by["depth"]["differ"], by["depth"]["no_claim"]), (18, 0, 6))   # its stack runs out: no claim
