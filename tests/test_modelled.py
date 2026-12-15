@@ -518,7 +518,7 @@ class KernelUnits(unittest.TestCase):
         self.assertEqual((by["call_again"]["stood"], by["box"]["stood"]), (0, 0))   # an alias, and a callee with a build-time check: each ran
         self.assertGreater(by["boxed"]["agree"], 0)   # a function that holds a build-time check itself; where the check would fail, no claim
         self.assertEqual((by["boxed"]["differ"], by["boxed"]["cause"]), (0, None))
-        self.assertEqual((by["after_add"]["stood"], by["after_peek"]["stood"]), (24, 0))   # only a callee that changes a named global is stood in for
+        self.assertEqual((by["after_add"]["stood"], by["after_peek"]["stood"]), (23, 0))   # only a callee that changes a named global is stood in for: one sample adds 0
         for name in ("through_helper", "chilly", "tally", "via_fn", "wrap_2", "noted"):   # each calls a function with no body here: a stand-in answers
             self.assertEqual((by[name]["differ"], by[name]["stubbed"]), (0, 0), name)
             self.assertGreater(by[name]["stood"], 0, name)
