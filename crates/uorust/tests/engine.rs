@@ -52,7 +52,7 @@ fn project(root: &Path, name: &str) -> BTreeMap<String, Vec<u8>> {
 /// Share the committed self-projection only among assertion-only consumers.
 /// The determinism test still performs two independent calls to `project`.
 /// Planted and mutable fixtures always project afresh.
-fn assertion_projection(root: &Path, name: &str) -> BTreeMap<String, Vec<u8>> {
+fn assertion_project(root: &Path, name: &str) -> BTreeMap<String, Vec<u8>> {
     static SELF_PROJECTION: std::sync::OnceLock<BTreeMap<String, Vec<u8>>> =
         std::sync::OnceLock::new();
     if root == self::root() && name == "uorust" {
