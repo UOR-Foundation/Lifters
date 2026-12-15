@@ -223,6 +223,23 @@ class Agree(unittest.TestCase):
             words = [w for w in (pathlib.Path(tmp) / "sum_filled.calls").read_text().split() if w.startswith("imp:fill_three:")]
             self.assertTrue(words and all(len(w.split(":")[3].split(",")[0]) == 1 + 24 for w in words))   # int a[3]: 12 bytes, not 4
 
+    def test_an_assignment_reads_its_place_after_the_call_on_its_right(self):
+        # C11 6.5.16.2p3: to a call, a compound assignment is one evaluation, so x |= f(&x) reads x after f has returned.
+        # For x[*i] = f(i) C leaves the order open; the compiled original works the right side out first.
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:   # written here, not in a folder every function of which is counted
+            (pathlib.Path(tmp) / "order.c").write_text(
+                "__attribute__((noinline)) unsigned int bump(unsigned int *p)\n{\n\t*p += 1;\n\treturn 16;\n}\n\n"
+                "void or_after(unsigned int *x)\n{\n\t*x |= bump(x);\n}\n\n"
+                "unsigned int or_value(unsigned int *x)\n{\n\treturn *x ^= bump(x);\n}\n\n"
+                "void place_after(unsigned int *x, unsigned int *i)\n{\n\t*i &= 3;\n\tx[*i] = bump(i);\n}\n\n"
+                "unsigned int place_value(unsigned int *x, unsigned int *i)\n{\n\t*i &= 3;\n\treturn x[*i] = bump(i);\n}\n", encoding="utf-8")
+            rows = {r["name"]: r for r in agree.check("order.c", tmp)}
+        for name in ("or_after", "or_value", "place_after", "place_value"):
+            with self.subTest(name):
+                self.assertEqual((rows[name]["verdict"], rows[name]["differ"]), ("emitted", 0))
+                self.assertGreater(rows[name]["agree"], 0)
+
     def test_planted_defects_in_frames_are_seen(self):
         import re
 
