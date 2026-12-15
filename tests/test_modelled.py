@@ -192,6 +192,27 @@ class Agree(unittest.TestCase):
             rows = {r["name"]: r for r in agree.check("tests/c/calls.c", str(ROOT), change=change)}
             self.assertGreater(rows[name]["differ"], 0, change.__name__)
 
+    def test_a_bool_in_memory_holds_only_0_or_1(self):
+        # a member, an array's element, a pointed-to bool and a global: C gives a _Bool byte of 2 no meaning
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            (pathlib.Path(tmp) / "kept.c").write_text(
+                "struct inner { _Bool q; int z; };\n"
+                "struct kept { int a; _Bool on; _Bool three[3]; struct inner two[2]; };\n"
+                "static _Bool armed;\n\n"
+                "int member(struct kept *k)\n{\n\treturn k->on + k->three[2] + k->two[1].q;\n}\n\n"
+                "int pointed(_Bool *b)\n{\n\treturn b[0] + b[5];\n}\n\n"
+                "int global(int x)\n{\n\treturn armed ? x : 7;\n}\n\n"
+                "void arm(int x)\n{\n\tarmed = x;\n}\n", encoding="utf-8")
+            calls = []
+            rows = {r["name"]: r for r in agree.check("kept.c", tmp, seen=calls)}
+        for name in ("member", "pointed", "global"):
+            with self.subTest(name):
+                self.assertEqual((rows[name]["verdict"], rows[name]["differ"]), ("emitted", 0))
+                self.assertGreater(rows[name]["agree"], 0)
+        self.assertEqual({c["before"][i] for c in calls if c["function"] == "member" for i in (4, 7, 16)}, {0, 1})   # both are tried
+        self.assertGreater(max(c["before"][0] for c in calls if c["function"] == "member"), 1)   # and no other byte is narrowed
+
     def test_frames_agree_and_a_read_before_a_write_is_no_claim(self):
         rows = {r["name"]: r for r in agree.check("tests/c/frame.c", str(ROOT))}
         self.assertEqual(sum(r["differ"] for r in rows.values()), 0)
