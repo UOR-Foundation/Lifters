@@ -223,19 +223,6 @@ class Agree(unittest.TestCase):
             words = [w for w in (pathlib.Path(tmp) / "sum_filled.calls").read_text().split() if w.startswith("imp:fill_three:")]
             self.assertTrue(words and all(len(w.split(":")[3].split(",")[0]) == 1 + 24 for w in words))   # int a[3]: 12 bytes, not 4
 
-    def test_planted_defects_in_frames_are_seen(self):
-        import re
-
-        def unfilled(text):   # the zero fill of {0} left out: the model would read missing bytes, never a wrong one
-            return re.sub(r"\(kFill memory \(\d+ : UInt64\) \(0 : UInt8\) 32\)", "(ctor Option.some [(Map UInt64 UInt8)] memory)", text) if "k_zeroed_u0" in text else text
-
-        def member(text):     # member b of a local struct read at member a's offset
-            return re.sub(r"\(kAdd (\(\d+ : UInt64\)) \(4 : UInt64\)\)", r"\1", text) if "k_pair_first_u0" in text else text
-        rows = {r["name"]: r for r in agree.check("tests/c/frame.c", str(ROOT), change=unfilled)}
-        self.assertEqual((rows["zeroed"]["agree"], rows["zeroed"]["differ"]), (0, 0))   # the defect shows as no claim on every call
-        rows = {r["name"]: r for r in agree.check("tests/c/frame.c", str(ROOT), change=member)}
-        self.assertGreater(rows["pair_first"]["differ"], 0)
-
     def test_an_assignment_reads_its_place_after_the_call_on_its_right(self):
         # C11 6.5.16.2p3: to a call, a compound assignment is one evaluation, so x |= f(&x) reads x after f has returned.
         # For x[*i] = f(i) C leaves the order open; the compiled original works the right side out first.
@@ -252,6 +239,19 @@ class Agree(unittest.TestCase):
             with self.subTest(name):
                 self.assertEqual((rows[name]["verdict"], rows[name]["differ"]), ("emitted", 0))
                 self.assertGreater(rows[name]["agree"], 0)
+
+    def test_planted_defects_in_frames_are_seen(self):
+        import re
+
+        def unfilled(text):   # the zero fill of {0} left out: the model would read missing bytes, never a wrong one
+            return re.sub(r"\(kFill memory \(\d+ : UInt64\) \(0 : UInt8\) 32\)", "(ctor Option.some [(Map UInt64 UInt8)] memory)", text) if "k_zeroed_u0" in text else text
+
+        def member(text):     # member b of a local struct read at member a's offset
+            return re.sub(r"\(kAdd (\(\d+ : UInt64\)) \(4 : UInt64\)\)", r"\1", text) if "k_pair_first_u0" in text else text
+        rows = {r["name"]: r for r in agree.check("tests/c/frame.c", str(ROOT), change=unfilled)}
+        self.assertEqual((rows["zeroed"]["agree"], rows["zeroed"]["differ"]), (0, 0))   # the defect shows as no claim on every call
+        rows = {r["name"]: r for r in agree.check("tests/c/frame.c", str(ROOT), change=member)}
+        self.assertGreater(rows["pair_first"]["differ"], 0)
 
     def test_a_call_that_traps_the_original_is_no_claim(self):
         rows = {r["name"]: r for r in agree.check("fixtures/refused.c", str(ROOT))}
