@@ -202,6 +202,36 @@ class Agree(unittest.TestCase):
         self.assertEqual(rows["byte_buffer"]["agree"], 24)    # a byte pointer into a local array: spanned to the array's end
         self.assertEqual(rows["sum_filled"]["no_claim"], 24)  # an out-array never written by the caller: nothing to match by
 
+    def judged(self, text, **kw):
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:   # written here, not in a folder every function of which is counted
+            (pathlib.Path(tmp) / "judged.c").write_text(text, encoding="utf-8")
+            return {r["name"]: r for r in agree.check("judged.c", tmp, **kw)}
+
+    def test_one_question_answered_two_ways_is_no_claim(self):
+        rows = self.judged("__attribute__((noinline)) static unsigned int step(unsigned int *p)\n{\n\t*p = *p * 3 + 1;\n\treturn *p;\n}\n\n"
+                           "unsigned int twice(unsigned int *p)\n{\n\tstep(p);\n\treturn step(p);\n}\n\n"
+                           "unsigned int once(unsigned int *p)\n{\n\treturn step(p);\n}\n")
+        self.assertEqual((rows["twice"]["agree"], rows["twice"]["differ"]), (0, 0))
+        self.assertGreater(rows["twice"]["no_claim"], 0)
+        self.assertGreater(rows["once"]["agree"], 0)
+
+    def test_a_stored_address_the_model_made_is_no_claim(self):
+        text = ("static const int table[3] = { 4, 5, 6 };\nconst int *held;\nint *kept;\n\n"
+                "int hold(int x)\n{\n\theld = table;\n\treturn x + 1234567;\n}\n\n"
+                "int keep(int x)\n{\n\tint here = x;\n\tkept = &here;\n\treturn here;\n}\n")
+        rows = self.judged(text)
+        for name in ("hold", "keep"):
+            self.assertEqual((rows[name]["verdict"], rows[name]["differ"]), ("emitted", 0), name)
+            self.assertGreater(rows[name]["no_claim"], 0, name)
+        rows = self.judged(text, change=lambda t: t.replace("(1234567 : UInt64)", "(1234568 : UInt64)"))   # the planted defect
+        self.assertGreater(rows["hold"]["differ"], 0)   # a wrong value beside the address is still seen
+
+    def test_an_original_that_crashed_is_no_claim(self):
+        rows = self.judged("void through(char **b, char c)\n{\n\t**b = c;\n}\n")   # *b is seeded bytes: an address nothing holds
+        self.assertEqual((rows["through"]["agree"], rows["through"]["differ"]), (0, 0))
+        self.assertGreater(rows["through"]["no_claim"], 0)
+
     def test_a_callee_writing_into_the_frame_is_recorded_and_replayed(self):
         import re
         rows = {r["name"]: r for r in agree.check("tests/c/frame.c", str(ROOT))}
