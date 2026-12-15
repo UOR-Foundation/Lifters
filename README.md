@@ -264,7 +264,7 @@ calls can be judged by compiled Lean and not only by the evaluator.
 does, and runs it natively as a user-space program: the same text under the same `-D`, `-I` and
 `-include` flags, with the flags only a kernel can run or link (`-mcmodel=kernel`, `-ffreestanding`,
 `-mno-red-zone`, `-pg`, `-mfentry`, return thunks, the stack protector's segment guard) left out. A
-function the unit declares and some body names, and has no body for, becomes a stub that traps; an
+function the unit declares and some body names, and has no body for, gets a stand-in (below); an
 extern variable some body names gets weak storage. A unit whose harness does not compile is refused
 with clang's first error line. Nothing is written but the `--calls` folder and the counts. On
 `tests/c/kunit` (a kernel-shaped unit written for the tests): 4 of 4 emitted, 96 calls agree, 0 differ.
@@ -273,10 +273,12 @@ For calls, `agree` renames each call site in the emitted functions to a recorder
 callee's arguments, the bytes it wrote into the arenas and its result; the model's imports are answered
 from those records, as the other lane's driver answers them.
 
-On `tests/c/memory.c`: 14 of 14 functions emitted; 325 calls agree, 0 differ, 11 no claim. On `tests/c/calls.c`: 6 of 6 emitted, 136 calls agree, 0 differ, 8 no claim (calls that reach `report`, which is only declared); swapped arguments and a stale
-memory after a call are each seen as differ. A call that reaches a function the harness only stubs
-(one no unit here defines) says so, and is no claim: the original and the model both stopping there
-tests nothing.
+On `tests/c/memory.c`: 14 of 14 functions emitted; 325 calls agree, 0 differ, 11 no claim. On `tests/c/calls.c`: 6 of 6 emitted, 144 calls agree, 0 differ (in 8 of them a stand-in answers for `report`, which is only declared); swapped arguments and a stale
+memory after a call are each seen as differ. A function no unit here defines gets a stand-in. It
+answers with a value chosen by its name and the call's number (an integer, 0 or 1 for a `_Bool`, a null
+pointer), writes nothing, and the record says `stub`; the model is told the same answer. Such a call
+tests the caller given that answer, not the callee, and `agree` counts these calls apart. A callee that
+never returns, or whose result is not one value, still ends the call: no claim.
 On `tests/c/frame.c`: 13 of 13 emitted, 273 calls agree, 0 differ, 39 no claim (reads before a write,
 and an out-array the caller never wrote). A pointer a callee is given into the caller's frame is
 recorded as the bytes behind it (`*HEX`), and what the callee leaves there as `aK+off=hex`; the

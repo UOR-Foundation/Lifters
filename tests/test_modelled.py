@@ -176,9 +176,9 @@ class Agree(unittest.TestCase):
     def test_calls_agree_with_what_the_original_callees_did(self):
         rows = agree.check("tests/c/calls.c", str(ROOT))
         self.assertEqual([r["verdict"] for r in rows], ["emitted"] * 6)
-        self.assertEqual((sum(r["differ"] for r in rows), sum(r["agree"] for r in rows)), (0, 136))
-        checked = next(r for r in rows if r["name"] == "checked")   # report is only declared: a call reaching it tests nothing
-        self.assertEqual((checked["no_claim"], checked["stubbed"]), (8, 8))
+        self.assertEqual((sum(r["differ"] for r in rows), sum(r["agree"] for r in rows)), (0, 144))
+        checked = next(r for r in rows if r["name"] == "checked")   # report is only declared: a stand-in answers for it
+        self.assertEqual((checked["no_claim"], checked["stubbed"], checked["stood"]), (0, 0, 8))
 
     def test_planted_defects_in_calls_are_seen(self):
         def swapped(text):   # the second call's two integer arguments swapped
@@ -187,7 +187,6 @@ class Agree(unittest.TestCase):
         def stale(text):     # the result read from the memory before the second call
             return text.replace("(kLoad4 m9 r0)", "(kLoad4 m4 r0)") if "k_put_twice_u0" in text else text
 
-        # a defect in what checked does after report traps cannot be seen: report is only stubbed, so those calls claim nothing
         for change, name in ((swapped, "put_twice"), (stale, "put_twice")):
             rows = {r["name"]: r for r in agree.check("tests/c/calls.c", str(ROOT), change=change)}
             self.assertGreater(rows[name]["differ"], 0, change.__name__)
@@ -260,6 +259,24 @@ class Agree(unittest.TestCase):
                             "int next(int n)\n{\n\treturn n ^ 1;\n}\n")
         self.assertEqual((rows["leave"]["no_claim"], rows["next"]["agree"]), (24, 24))
 
+    STANDS = ("int ask(int n);\n_Bool allowed(int n);\nvoid *find(int n);\nvoid tell(int n);\nvoid __attribute__((noreturn)) die(void);\n"
+              "int number(int n)\n{\n\tint a = ask(n);\n\n\ttell(a);\n\treturn a < 0 ? n : a + 12345;\n}\n"
+              "int yes(int n)\n{\n\treturn allowed(n) ? n ^ 1 : n ^ 2;\n}\n"
+              "int none(int n)\n{\n\treturn find(n) ? 5 : n ^ 3;\n}\n"
+              "int twice(int n)\n{\n\treturn ask(n) == ask(n) ? n ^ 4 : 9;\n}\n"
+              "void leave(int n)\n{\n\tdie();\n}\n")
+
+    def test_a_stand_in_answers_for_a_callee_with_no_body_here(self):
+        rows = self.counted(self.STANDS)
+        for name in ("number", "yes", "none", "twice"):
+            self.assertEqual((name, rows[name]["agree"], rows[name]["stood"]), (name, 24, 24))
+        self.assertEqual((rows["leave"]["no_claim"], rows["leave"]["stubbed"]), (24, 24))   # it never returns: nothing can answer for it
+
+    def test_a_planted_defect_after_a_stand_in_answered_is_seen(self):
+        for was, now, name in ((12345, 12346, "number"), (2, 10, "yes"), (3, 11, "none"), (4, 12, "twice")):
+            rows = self.judged(self.STANDS, change=lambda t: t.replace(f"({was} : UInt64)", f"({now} : UInt64)") if f"k_{name}_u0" in t else t)
+            self.assertGreater(rows[name]["differ"], 0, name)
+
     def test_a_callee_that_takes_a_va_list_is_recorded_by_its_type(self):
         rows = self.counted("typedef __builtin_va_list va_list;\nint vshow(int to, va_list args);\n"
                             "int pass(int to, va_list args)\n{\n\treturn vshow(to, args);\n}\nint next(int n)\n{\n\treturn n ^ 1;\n}\n")
@@ -270,7 +287,6 @@ class Agree(unittest.TestCase):
         rows = self.counted("unsigned int __attribute__((const)) gcd(unsigned int a, unsigned int b);\n"
                             "unsigned int lcm(unsigned int a, unsigned int b)\n{\n\tif (a && b)\n\t\treturn (a / gcd(a, b)) * b;\n\treturn 0;\n}\n")
         self.assertGreater(rows["lcm"]["agree"], 0)      # a zero argument: no call
-        self.assertGreater(rows["lcm"]["no_claim"], 0)   # gcd has no body here
 
     def test_a_symbol_the_file_defines_in_assembly_is_not_defined_again(self):
         self.counted('__asm__(".globl tramp\\ntramp: lea 1(%rdi), %eax\\n ret");\nint tramp(int n);\n'
@@ -438,8 +454,9 @@ class KernelUnits(unittest.TestCase):
         by = {r["name"]: r for r in rows}
         self.assertEqual((by["depth"]["agree"], by["depth"]["differ"], by["depth"]["no_claim"]), (18, 0, 6))   # its stack runs out: no claim
         self.assertEqual((by["down"]["verdict"], by["from_asm"]["verdict"]), ("refused", "refused"))
-        for name in ("through_helper", "chilly", "tally", "via_fn"):   # each calls a function only stubbed here: no call of it tests anything
-            self.assertEqual((by[name]["agree"], by[name]["no_claim"], by[name]["stubbed"]), (0, 24, 24), name)
+        for name in ("through_helper", "chilly", "tally", "via_fn"):   # each calls a function with no body here: a stand-in answers
+            self.assertEqual((by[name]["differ"], by[name]["stubbed"]), (0, 0), name)
+            self.assertGreater(by[name]["stood"], 0, name)
         causes = {r["name"]: r["cause"] for r in rows}
         self.assertIn("struct", causes["drop_pair"])    # a callee returning a struct: its calls cannot be printed yet
         self.assertIn("macro", causes["wrap_2"])        # the call is written inside the macro that writes the function
