@@ -843,9 +843,9 @@ def check(source_path, cwd, vectors=24, change=None, calls=None, compiler=None, 
                     continue
                 to = unit.type(p["type"]).to
                 start = used_bytes(windows) if windows else 0
-                size, flags, targets = shape(unit, to, wanted) if to else (ARENA, [], [])
+                size, narrow, targets = shape(unit, to, wanted) if to else (ARENA, [], [])
                 windows.append((start, size))
-                low += [start + o for o in flags]
+                low += [start + o for o in narrow]
                 points += [(start + o, target if target < 0 else start + target, may) for o, target, may in targets]
             laid[node["id"]] = (windows, low, [bools(unit, unit.globals[sym]["type"], size) if sym in unit.globals else [] for _, sym, _, size, _ in gl], points)
         flat.append(laid[node["id"]])

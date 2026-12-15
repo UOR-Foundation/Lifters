@@ -402,7 +402,7 @@ class Agree(unittest.TestCase):
         self.assertEqual((rows["after"]["agree"], rows["after"]["differ"]), (24, 0))
 
     def test_an_original_that_crashed_is_no_claim(self):
-        rows = self.judged("void through(char **b, char c)\n{\n\t**b = c;\n}\n")   # *b is seeded bytes: an address nothing holds
+        rows = self.judged("void through(unsigned long *b, char c)\n{\n\t*(char *)*b = c;\n}\n")   # *b is seeded bytes: an address nothing holds
         self.assertEqual((rows["through"]["agree"], rows["through"]["differ"]), (0, 0))
         self.assertGreater(rows["through"]["no_claim"], 0)
 
@@ -509,7 +509,7 @@ class KernelUnits(unittest.TestCase):
         self.assertEqual({n: v for n, v in judged.items() if v == (24, 0)},
                          {n: (24, 0) for n in ("bump", "scale", "from_base", "below_zero", "steps",
                                                "counted", "none_given", "five", "use_five", "main",
-                                               "through_helper", "chilly", "tally", "via_fn", "depth")})   # these five by a stand-in's answers
+                                               "second", "through_helper", "chilly", "tally", "via_fn", "depth")})   # the last five by a stand-in's answers
         self.assertEqual((judged["drop_pair"], judged["wrap_2"]), ((0, 0), (0, 0)))
         by = {r["name"]: r for r in rows}
         self.assertEqual((by["depth"]["agree"], by["depth"]["stood"]), (24, 6))   # where its stack runs out, a stand-in answers its call to itself

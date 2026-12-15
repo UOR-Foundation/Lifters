@@ -34,6 +34,11 @@ int drop_pair(int x)
 	return x;
 }
 
+int second(const struct pair *p)
+{
+	return p->b;   /* a pointer argument, in a unit that does not build without its own flags */
+}
+
 DEFINE_WRAP(2)
 
 __cold int chilly(int x)
