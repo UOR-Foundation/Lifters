@@ -33,6 +33,7 @@ COMPILE_FAILED = 125
 TIME, TIME_LIMIT = "time", 50000   # a call that had not returned after this many microseconds of its own processor time
 RECORDS, TIME_EXIT = 500, 98   # the calls one call may record: an endless loop of them would print until the machine's memory is full
 STUB, STUB_EXIT = "stub", 97   # a call that reached a function the harness only stubs; the exit status that says so
+ANSWERS = {"int": 1, "_Bool": 2, "ptr": 3, "void": 3}   # what a stand-in answers, by its result's kind; see uorc_stand
 OPAQUE = 4096   # bytes of storage for an extern object whose type the unit never completes
 
 
@@ -196,6 +197,19 @@ def scalar_call(unit, decl):
     return all(t.kind in ("int", "ptr") or (t.kind == "void" and k == 0) for k, t in enumerate(types))
 
 
+def stands(unit, name):
+    """How the stand-in for a function no unit here defines may answer: any integer, 0 or 1, no object, or nothing to
+    answer. None where it must stop the call: a callee that never returns, or whose result is no single value."""
+    decl = unit.decls.get(name)
+    if decl is None or "noreturn" in decl["type"]["qualType"]:
+        return None
+    try:
+        t = unit.type(returns(unit, decl)["c_type"])
+    except modelled.Refuse:
+        return None
+    return ANSWERS["_Bool" if t.kind == "int" and t.name == "_Bool" else t.kind] if t.kind in ANSWERS else None
+
+
 def recorders(unit, functions, emitted, source):
     """The source with each call an emitted function makes renamed to a recorder, and the recorders' C.
     Returns (source, recorders text, names of functions whose calls could not be recorded, with why)."""
@@ -276,10 +290,13 @@ def recorders(unit, functions, emitted, source):
 	{' '.join(before)}
 	uorc_span_clear();
 	__typeof__({name}) *volatile callee = {name};   /* volatile: a callee declared const or pure is still called here, before its record */
+	int stood = uorc_stood;
+	uorc_stood = 0;
 	{keep}callee({actuals});
 	uorc_lost = 0;
 	if (++uorc_recorded > {RECORDS}) uorc_exit({TIME_EXIT});
-	uorc_printf("imp:{name}:real:");
+	uorc_printf("imp:{name}:%s:", uorc_stood ? "stub" : "real");   /* stub: a stand-in answered, here or further down */
+	uorc_stood |= stood;
 	{' '.join(shown)}
 	uorc_printf(":");
 	if (uorc_lost) uorc_printf("outside");
@@ -351,12 +368,13 @@ def samples(name, widths, pointers, n, booleans=None):
     return out
 
 
-def originals(source: bytes, plans, absent=(), recorded="", named=None, weak=(), flags=None, cwd=None, model=None, complete=None, flat=None):
+def originals(source: bytes, plans, absent=(), recorded="", named=None, weak=(), flags=None, cwd=None, model=None, complete=None, flat=None, stand=None):
     """Run every planned call of the compiled original. plans: (function node, result bits, [(c type, value or None)]).
     named: per plan, the globals its model names [(parameter, symbol, internal, size, writable)]: each writable one is
     filled with seeded bytes first, and each is shown after the call as g:ADDRESS:BEFORE:AFTER. weak: globals the file
     declares and does not define, given storage here so it links. flat: per plan, the arena offsets that hold a _Bool, and
-    per global its own: each is kept to its low bit once filled."""
+    per global its own: each is kept to its low bit once filled. stand: how the stand-in for each absent function answers
+    (see stands); one not named there ends the call."""
     lines = []
     complete = complete or {}
     named = named or [[] for _ in plans]
@@ -381,7 +399,7 @@ def originals(source: bytes, plans, absent=(), recorded="", named=None, weak=(),
         lines.append(f"\tif (uorc_child()) {{ uorc_fill({seed}); {kept}{before} {' '.join(mapping)} {result} {after} uorc_show(); }}")
     # a function the unit names and no unit here defines: reaching it says so and ends the call, which then tests nothing
     stub = {n: f'static const char uorc_sn_{k}[] __attribute__((used)) = "{n}";\n'
-               f'__asm__(".weak {n}\\n{n}: lea uorc_sn_{k}(%rip), %rdi\\n jmp uorc_stub_hit");\n'
+               f'__asm__(".weak {n}\\n{n}: lea uorc_sn_{k}(%rip), %rdi\\n mov ${(stand or {}).get(n) or 0}, %esi\\n jmp uorc_stand");\n'
             for k, n in enumerate(sorted(set(absent) - LIBC))}
     stubs = "".join(stub.values())
     opaque = "".join(f"static __typeof__({own(n)}) *volatile uorc_f_{n} = {own(n)};\n" for n in sorted({node["name"] for node, _, _ in plans}))
@@ -398,7 +416,8 @@ int uorc_timer(int, const long *, void *) __asm__("setitimer");
 static unsigned char uorc_arena[{SLOTS}][{ARENA}] __attribute__((aligned(16)));
 static unsigned long long uorc_r;
 static int uorc_slot_reg[{SLOTS}] = {{{", ".join(["-1"] * SLOTS)}}};
-static int uorc_sep, uorc_lost, uorc_recorded;
+static int uorc_sep, uorc_lost, uorc_recorded, uorc_stood;
+static unsigned uorc_seed;
 static const unsigned char *uorc_lo[6];
 static unsigned long uorc_n[6];
 static int uorc_span(int k, const unsigned char *lo, unsigned long n)
@@ -463,6 +482,7 @@ static void uorc_gshow(const unsigned char *p, const unsigned char *was, int n)
 static void uorc_fill(unsigned seed)
 {{
 	unsigned x = seed * 2654435761u + 12345u;
+	uorc_seed = seed;
 	for (int i = 0; i < {SLOTS * ARENA}; i++) {{ x = x * 1103515245u + 12345u; uorc_arena[0][i] = (x >> 16) & 255; }}
 }}
 static void uorc_show(void)
@@ -475,8 +495,18 @@ static void uorc_show(void)
 	uorc_fflush(0);
 	uorc_exit(0);
 }}
-__attribute__((used, noreturn)) void uorc_stub_hit(const char *name)
+/* A function no unit here defines. Its stand-in answers by its name and the call's number alone, so the same question
+   has the same answer; it writes nothing. The record says stub, and the model is told the same answer. */
+__attribute__((used)) unsigned long long uorc_stand(const char *name, int answers)
 {{
+	static const long long ints[8] = {{0, 1, 0, -22, 1, 2, 64, 4096}};
+	unsigned h = uorc_seed * 2654435761u + 2166136261u;
+	for (const char *c = name; *c; c++) h = (h ^ (unsigned char)*c) * 16777619u;
+	h = h >> 13 & 7;
+	uorc_stood = 1;
+	if (answers == 1) return ints[h];
+	if (answers == 2) return h & 1;
+	if (answers == 3) return 0;   /* a pointer to no object, or no result */
 	uorc_printf("stub:%s ", name);
 	uorc_fflush(0);
 	uorc_exit({STUB_EXIT});
@@ -612,7 +642,7 @@ def check(source_path, cwd, vectors=24, change=None, calls=None, compiler=None, 
     unit, functions = modelled.load(compiler or "clang", list(flags) if flags is not None else list(lift.DIALECT), source_path, cwd)
     rows, texts, plans, owners = [], [], [], []
     for node in functions:
-        row = {"name": node["name"], "verdict": "refused", "cause": None, "agree": 0, "differ": 0, "no_claim": 0, "stubbed": 0}
+        row = {"name": node["name"], "verdict": "refused", "cause": None, "agree": 0, "differ": 0, "no_claim": 0, "stubbed": 0, "stood": 0}
         rows.append(row)
         try:
             name, text, widths = modelled.emit(unit, node)
@@ -650,7 +680,7 @@ def check(source_path, cwd, vectors=24, change=None, calls=None, compiler=None, 
         absent = (absent | unit.referenced) & unit.declared_only
     answers = originals(source, plans, absent, recorded, [[(p, sym, i, n, w) for p, sym, i, n, w in gl] for gl in named], weak,
                         harness_flags(flags, source_path) if flags is not None else None, cwd,
-                        unit.types.model if flags is not None else None, {w: sized(unit, unit.globals[w]) for w in weak}, flat)   # a function the file only declares gets a body that traps, so the file links
+                        unit.types.model if flags is not None else None, {w: sized(unit, unit.globals[w]) for w in weak}, flat, {n: stands(unit, n) for n in absent})   # a function the file only declares gets a body that traps, so the file links
     if answers is None:
         raise RuntimeError("the compiled original did not finish the planned calls")
     machine = evaluate.Machine(evaluate.read_definitions(prelude_text(prelude) + "\n" + "\n".join(texts)))
@@ -671,6 +701,7 @@ def check(source_path, cwd, vectors=24, change=None, calls=None, compiler=None, 
         verdict = judge(machine, name, registers, base, before, result, after, signal, records, shown)
         row[verdict.replace(" ", "_")] += 1
         row["stubbed"] += signal == STUB   # of the no claims: the original reached a function no unit here defines
+        row["stood"] += any(r.kind == "stub" for r in records)   # of all calls: a stand-in answered for such a function
         if seen is not None:   # each call as judged, for `uorc prove` to state as a theorem
             seen.append({"function": node["name"], "definition": name, "verdict": verdict, "registers": registers, "base": base,
                          "before": before, "after": after, "result": result, "shown": shown, "records": records})
