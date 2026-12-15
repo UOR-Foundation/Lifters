@@ -277,6 +277,39 @@ class Agree(unittest.TestCase):
             rows = self.judged(self.STANDS, change=lambda t: t.replace(f"({was} : UInt64)", f"({now} : UInt64)") if f"k_{name}_u0" in t else t)
             self.assertGreater(rows[name]["differ"], 0, name)
 
+    # hlt is for the kernel alone: in a program it ends the process, as a kernel helper's own instructions do
+    CRASHES = ("static __attribute__((noinline)) int halt(int n)\n{\n\tint r;\n\n\t__asm__ volatile(\"hlt\" : \"=a\"(r) : \"D\"(n));\n\treturn r;\n}\n"
+               "static __attribute__((noinline)) void lock(void)\n{\n\t__asm__ volatile(\"hlt\");\n}\n"
+               "int after(int n)\n{\n\tint a = halt(n);\n\n\treturn a < 0 ? n : a + 12345;\n}\n"
+               "int locked(int *p, int n)\n{\n\tlock();\n\t*p = n ^ 3;\n\treturn n ^ 5;\n}\n"
+               "int own(int n)\n{\n\treturn *(volatile int *)(long)(halt(n) & 7);\n}\n")
+
+    def test_a_stand_in_answers_for_a_callee_that_crashes(self):
+        rows = self.judged(self.CRASHES)
+        self.assertEqual({rows[name]["verdict"] for name in ("halt", "lock")}, {"refused"})   # inline assembly: only their callers have a model
+        for name in ("after", "locked"):
+            self.assertEqual((name, rows[name]["agree"], rows[name]["stood"]), (name, 24, 24))
+        self.assertEqual((rows["own"]["agree"], rows["own"]["no_claim"]), (0, 24))   # the function itself crashes: still nothing to compare
+
+    def test_a_planted_defect_after_a_crashing_callee_is_seen(self):
+        for was, now, name in ((12345, 12346, "after"), (3, 11, "locked")):
+            rows = self.judged(self.CRASHES, change=lambda t: t.replace(f"({was} : UInt64)", f"({now} : UInt64)") if f"k_{name}_u0" in t else t)
+            self.assertGreater(rows[name]["differ"], 0, name)
+
+    NOWHERE = ("struct inner { long a, b; };\nstruct held { long n; void *any; struct inner *in; };\nvoid drop(void *p);\nvoid take(long *p);\n"
+               "long give(struct held *h)\n{\n\tdrop(h->any);\n\treturn h->n;\n}\n"
+               "long deep(struct held *h)\n{\n\ttake(&h->in->b);\n\treturn h->n;\n}\n")
+
+    def test_a_pointer_to_nothing_is_passed_on_by_its_value(self):
+        # the sample memory holds any bytes, so a pointer read from it leads nowhere: its value is all there is to compare
+        rows = self.counted(self.NOWHERE)
+        self.assertEqual({name: row["agree"] for name, row in rows.items()}, {"give": 24, "deep": 24})
+
+    def test_a_wrong_pointer_passed_on_is_seen(self):
+        for was, now, name in ((8, 0, "give"), (16, 8, "deep")):
+            rows = self.judged(self.NOWHERE, change=lambda t: t.replace(f"({was} : UInt64)", f"({now} : UInt64)") if f"k_{name}_u0" in t else t)
+            self.assertGreater(rows[name]["differ"], 0, name)
+
     def test_a_callee_that_takes_a_va_list_is_recorded_by_its_type(self):
         rows = self.counted("typedef __builtin_va_list va_list;\nint vshow(int to, va_list args);\n"
                             "int pass(int to, va_list args)\n{\n\treturn vshow(to, args);\n}\nint next(int n)\n{\n\treturn n ^ 1;\n}\n")
@@ -450,10 +483,10 @@ class KernelUnits(unittest.TestCase):
         self.assertEqual({n: v for n, v in judged.items() if v == (24, 0)},
                          {n: (24, 0) for n in ("bump", "scale", "from_base", "below_zero", "steps",
                                                "counted", "none_given", "five", "use_five", "main",
-                                               "through_helper", "chilly", "tally", "via_fn")})   # these four by a stand-in's answers
+                                               "through_helper", "chilly", "tally", "via_fn", "depth")})   # these five by a stand-in's answers
         self.assertEqual((judged["drop_pair"], judged["wrap_2"]), ((0, 0), (0, 0)))
         by = {r["name"]: r for r in rows}
-        self.assertEqual((by["depth"]["agree"], by["depth"]["differ"], by["depth"]["no_claim"]), (18, 0, 6))   # its stack runs out: no claim
+        self.assertEqual((by["depth"]["agree"], by["depth"]["stood"]), (24, 6))   # where its stack runs out, a stand-in answers its call to itself
         self.assertEqual((by["down"]["verdict"], by["from_asm"]["verdict"]), ("refused", "refused"))
         for name in ("through_helper", "chilly", "tally", "via_fn"):   # each calls a function with no body here: a stand-in answers
             self.assertEqual((by[name]["differ"], by[name]["stubbed"]), (0, 0), name)
