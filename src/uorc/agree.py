@@ -292,10 +292,10 @@ def recorders(unit, functions, emitted, source):
 
 
 
-def bools(unit, t, limit):
+def bools(unit, c_type, limit):
     """The offsets below limit that hold a _Bool, in memory holding values of type t one after another. The harness fills
     memory with any bytes, and C gives a _Bool byte other than 0 or 1 no meaning: those bytes are kept to their low bit.
-    A type with no layout gives none."""
+    A type with no layout, or one the lift does not read, gives none: no model names a _Bool in it."""
     def inside(t, at):
         if t.kind == "int" and t.name == "_Bool":
             yield at
@@ -314,6 +314,7 @@ def bools(unit, t, limit):
                     except modelled.Refuse:
                         pass
     try:
+        t = unit.type(c_type)
         size = unit.size(t)
         once = sorted(set(inside(t, 0))) if size else []
     except modelled.Refuse:
@@ -640,8 +641,8 @@ def check(source_path, cwd, vectors=24, change=None, calls=None, compiler=None, 
     for (node, _, args), gl in zip(plans, named):
         parms = [p for p in node.get("inner", []) if p.get("kind") == "ParmVarDecl"]
         pointed = [unit.type(p["type"]).to for p, (_, value) in zip(parms, args) if value is None]
-        flat.append(([ARENA * slot + o for slot, to in enumerate(pointed) if to for o in bools(unit, unit.type(to), ARENA)],
-                     [bools(unit, unit.type(unit.globals[sym]["type"]), size) if sym in unit.globals else [] for _, sym, _, size, _ in gl]))
+        flat.append(([ARENA * slot + o for slot, to in enumerate(pointed) if to for o in bools(unit, to, ARENA)],
+                     [bools(unit, unit.globals[sym]["type"], size) if sym in unit.globals else [] for _, sym, _, size, _ in gl]))
     weak = {g["name"] for g in unit.globals.values() if g.get("storageClass") == "extern" and not g.get("init")}
     absent = unit.absent
     if flags is not None:   # a unit's headers declare far more than it uses: stub and give storage only to what a body names

@@ -293,6 +293,11 @@ class Agree(unittest.TestCase):
         rows = self.counted("struct none { };\nint next(struct none *p, int n)\n{\n\treturn n ^ 1;\n}\n")
         self.assertEqual(rows["next"]["agree"], 24)
 
+    def test_a_pointer_to_a_type_the_lift_does_not_read_is_sampled(self):
+        rows = self.counted("int wide(__int128 *p, int n)\n{\n\treturn n ^ 1;\n}\nint real(double *p, int n)\n{\n\treturn n ^ 2;\n}\n"
+                            "int call(int (**p)(int), int n)\n{\n\treturn n ^ 3;\n}\nenum later;\nint named(enum later *p, int n)\n{\n\treturn n ^ 4;\n}\n")
+        self.assertEqual({name: row["agree"] for name, row in rows.items()}, {"wide": 24, "real": 24, "call": 24, "named": 24})
+
     def test_an_endless_loop_of_recorded_calls_does_not_fill_the_memory(self):
         # each round calls step, and each call prints a record: what is printed must have an end too
         from unittest import mock
