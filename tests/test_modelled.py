@@ -289,6 +289,29 @@ class Agree(unittest.TestCase):
         rows = self.counted("#pragma GCC visibility push(hidden)\nint next(int n)\n{\n\treturn n ^ 1;\n}\n")
         self.assertEqual(rows["next"]["agree"], 24)
 
+    def test_a_pointer_to_an_empty_struct_is_sampled(self):
+        rows = self.counted("struct none { };\nint next(struct none *p, int n)\n{\n\treturn n ^ 1;\n}\n")
+        self.assertEqual(rows["next"]["agree"], 24)
+
+    def test_an_endless_loop_of_recorded_calls_does_not_fill_the_memory(self):
+        # each round calls step, and each call prints a record: what is printed must have an end too
+        from unittest import mock
+        printed = []
+
+        def shell(*a, **kw):
+            r = run(*a, **kw)
+            printed.append(len(r.stdout))
+            return r
+        run = lift.shell
+        with mock.patch.object(lift, "shell", shell):
+            rows = self.counted("static __attribute__((noinline)) unsigned int step(unsigned int a)\n{\n\treturn a + 2;\n}\n"
+                                "unsigned int until(unsigned int n)\n{\n\tunsigned int i = 0;\n\n\twhile (i != (n & 7))\n\t\ti = step(i);\n\treturn i;\n}\n"
+                                "unsigned int next(unsigned int n)\n{\n\treturn n ^ 1;\n}\n")
+        self.assertGreater(rows["until"]["agree"], 0)
+        self.assertGreater(rows["until"]["no_claim"], 0)
+        self.assertEqual(rows["next"]["agree"], 24)
+        self.assertLess(max(printed), 4_000_000)
+
     def test_an_original_that_never_returns_is_no_claim(self):
         # i != n steps by 2: for an odd n it goes round for ever, and the calls after it must still be made
         rows = self.judged("unsigned int until(unsigned int *p, unsigned int n)\n{\n\tunsigned int i = 0;\n\n\twhile (i != (n & 7)) {\n\t\t*(volatile unsigned int *)p = i;\n\t\ti += 2;\n\t}\n\treturn i;\n}\n\n"
