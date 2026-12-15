@@ -58,6 +58,12 @@ def undefined(text):
     return set(re.findall(r"undefined reference to [`']([^'`]+)'", text)) | set(re.findall(r"undefined symbol: (\S+)", text))
 
 
+def repeated(text):
+    """The symbols an assembler says the file had already defined when the harness defined them."""
+    import re
+    return set(re.findall(r"symbol '([^']+)' is already defined", text))
+
+
 def own(name):
     """A function as the harness reaches it: the source's main is renamed so the harness has its own."""
     return "uorc_original_main" if name == "main" else name
@@ -157,19 +163,32 @@ def start(node):
     return use["offset"] if "offset" in use and "includedFrom" not in use else None
 
 
+def returns(unit, decl):
+    """A callee's result type. clang writes a callee that never returns `void (int) __attribute__((noreturn))`: the
+    attribute is no part of the result."""
+    import re
+    return unit.types.result(re.sub(r"(\s*__attribute__\(\([^()]*\)\))+$", "", decl["type"]["qualType"]))
+
+
+def spelled(p):
+    """A parameter's type as a declaration of the harness may write it. clang names a va_list by the struct behind it,
+    and a prototype that names that struct declares a new one, different in each prototype."""
+    return p["type"]["qualType"].replace("struct __va_list_tag *", "__typeof__(&(*(__builtin_va_list *)0)[0])")
+
+
 def recorder_signature(unit, decl, name):
     """A recorder's declarator, every type written through __typeof__ so a function pointer, an array or a va_list
     reads as one type name, the same in the declaration placed before the caller and in the definition."""
     parms = [c for c in decl.get("inner", []) if c.get("kind") == "ParmVarDecl"]
-    formals = ", ".join(f"__typeof__({p['type']['qualType']}) a{i}" for i, p in enumerate(parms)) or "void"
-    return f"__typeof__({unit.types.result(decl['type']['qualType'])['c_type']}) uorc_rec_{name}({formals})"
+    formals = ", ".join(f"__typeof__({spelled(p)}) a{i}" for i, p in enumerate(parms)) or "void"
+    return f"__typeof__({returns(unit, decl)['c_type']}) uorc_rec_{name}({formals})"
 
 
 def scalar_call(unit, decl):
     """Whether every parameter and the result of a callee are values the recorder prints as one number: integers,
     pointers, or a void result. A struct, a union or a float is not, and its calls cannot be recorded yet."""
     try:
-        types = [unit.type(unit.types.result(decl["type"]["qualType"])["c_type"])]
+        types = [unit.type(returns(unit, decl)["c_type"])]
         types += [unit.type(p["type"]) for p in decl.get("inner", []) if p.get("kind") == "ParmVarDecl"]
     except (modelled.Refuse, KeyError):
         return False   # a type the lift does not read, a float among them
@@ -221,9 +240,9 @@ def recorders(unit, functions, emitted, source):
     parts = []
     for name, decl in sorted(wanted.items()):
         parms = [c for c in decl.get("inner", []) if c.get("kind") == "ParmVarDecl"]
-        result = unit.types.result(decl["type"]["qualType"])
+        result = returns(unit, decl)
         rt = unit.type(result["c_type"])
-        formals = ", ".join(f"__typeof__({p['type']['qualType']}) a{i}" for i, p in enumerate(parms)) or "void"
+        formals = ", ".join(f"__typeof__({spelled(p)}) a{i}" for i, p in enumerate(parms)) or "void"
         actuals = ", ".join(f"a{i}" for i in range(len(parms)))
         keep = "" if rt.kind == "void" else f"__typeof__({result['c_type']}) r = "
         back = "0ULL" if rt.kind == "void" else f"(unsigned long long)({lift.UNSIGNED[rt.bits]})r"
@@ -255,7 +274,8 @@ def recorders(unit, functions, emitted, source):
 	for (int i = 0; i < {SLOTS * ARENA}; i++) was[i] = uorc_arena[0][i];
 	{' '.join(before)}
 	uorc_span_clear();
-	{keep}{name}({actuals});
+	__typeof__({name}) *volatile callee = {name};   /* volatile: a callee declared const or pure is still called here, before its record */
+	{keep}callee({actuals});
 	uorc_lost = 0;
 	uorc_printf("imp:{name}:real:");
 	{' '.join(shown)}
@@ -355,12 +375,14 @@ def originals(source: bytes, plans, absent=(), recorded="", named=None, weak=(),
         kept = f"uorc_low(uorc_arena[0], (const int[]){{{', '.join(map(str, low))}}}, {len(low)}); " if low else ""
         lines.append(f"\tif (uorc_child()) {{ uorc_fill({seed}); {kept}{before} {' '.join(mapping)} {result} {after} uorc_show(); }}")
     # a function the unit names and no unit here defines: reaching it says so and ends the call, which then tests nothing
-    stubs = "".join(f'static const char uorc_sn_{k}[] __attribute__((used)) = "{n}";\n'
-                    f'__asm__(".weak {n}\\n{n}: lea uorc_sn_{k}(%rip), %rdi\\n jmp uorc_stub_hit");\n'
-                    for k, n in enumerate(sorted(set(absent) - LIBC)))
+    stub = {n: f'static const char uorc_sn_{k}[] __attribute__((used)) = "{n}";\n'
+               f'__asm__(".weak {n}\\n{n}: lea uorc_sn_{k}(%rip), %rdi\\n jmp uorc_stub_hit");\n'
+            for k, n in enumerate(sorted(set(absent) - LIBC))}
+    stubs = "".join(stub.values())
     opaque = "".join(f"static __typeof__({own(n)}) *volatile uorc_f_{n} = {own(n)};\n" for n in sorted({node["name"] for node, _, _ in plans}))
     driver = f"""
 #undef main
+#pragma GCC visibility push(default)   /* a file may hide every symbol declared after it, libc's among them */
 {stubs}{opaque}int uorc_printf(const char *, ...) __asm__("printf");   /* libc by its own symbol: a unit may declare these otherwise */
 int uorc_fflush(void *) __asm__("fflush");
 int uorc_fork(void) __asm__("fork");
@@ -440,6 +462,8 @@ static void uorc_fill(unsigned seed)
 }}
 static void uorc_show(void)
 {{
+	static const long none[4];
+	uorc_timer(2, none, 0);   /* the call has returned: what is left is the harness's own */
 	uorc_printf("%llu %llu ", uorc_r, (unsigned long long)uorc_arena);
 	for (int i = 0; i < {SLOTS * ARENA}; i++) uorc_printf("%02x", uorc_arena[0][i]);
 	uorc_printf("\\n");
@@ -482,7 +506,7 @@ int main(void)
     script = (f"f=$(mktemp) && {{ {lift.clang()} {given} -O2 -w -x c - -o \"$f\"{link} || {{ rm -f \"$f\"; exit {COMPILE_FAILED}; }}; }} "
               f"&& \"$f\"; r=$?; rm -f \"$f\"; exit $r")
     stubbed = set()
-    for _ in range(3):   # a link that names symbols nothing defines is tried again with storage for each
+    for _ in range(4):   # a link that names symbols nothing defines is tried again with storage for each
         for attempt in range(4):
             r = lift.shell(script, harness, cwd)
             if r.returncode == 0 or r.stdout or r.stderr.strip():
@@ -491,23 +515,28 @@ int main(void)
             time.sleep(3)
         if r.returncode != COMPILE_FAILED or r.stdout:
             break
+        twice = repeated(r.stderr.decode(errors="replace")) & set(stub)
+        for n in twice:   # the file defines it in assembly, which its declarations do not show: that definition stands
+            harness = harness.replace(stub.pop(n).encode(), b"")
         missing = undefined(r.stderr.decode(errors="replace")) - stubbed
-        if not missing:
+        if not missing and not twice:
             break
         stubbed |= missing   # zeroed storage, not code: a call to one jumps into memory that does not run, and traps
         harness += "".join(f'__asm__(".pushsection .bss\\n.weak {m}\\n.balign 64\\n{m}: .zero {OPAQUE}\\n.popsection");\n'
                            for m in sorted(missing)).encode()
     if r.returncode == COMPILE_FAILED and not r.stdout:
         text = r.stderr.decode(errors="replace")
-        errors = [ln for ln in text.splitlines() if ": error:" in ln or "fatal error:" in ln or "undefined" in ln or ln.startswith("clang: error")]
-        raise modelled.Refuse("harness", "does not compile: " + (errors or ["clang refused it"])[0][:200])
+        errors = [ln for ln in text.splitlines() if ": error:" in ln or ln.startswith("error:") or "fatal error:" in ln or "undefined" in ln or ln.startswith("clang: error")]
+        raise modelled.Refuse("harness", "does not compile: " + (errors or text.strip().splitlines()[-1:] or ["clang refused it and said nothing"])[0][:200])
     out = []
     for ln in r.stdout.decode().splitlines():
         words = ln.split()
+        if ln.rpartition("stopped:")[1]:   # the call ended the process: what it recorded before is lost with it, though a
+            words = ["stopped:" + ln.rpartition("stopped:")[2]]   # part may be here, where the records had filled the output's buffer
         imps, rest = [Imp(w) for w in words if w.startswith("imp:")], [w for w in words if not w.startswith(("imp:", "g:", "stub:"))]
         shown = [(int(a, 16), bytes.fromhex(b), bytes.fromhex(c)) for _, a, b, c in (w.split(":") for w in words if w.startswith("g:"))]
         if len(rest) == 1 and rest[0].startswith("stopped:"):
-            why = rest[0].split(":")[1]   # the call ended the process: what it recorded before is lost with it
+            why = rest[0].split(":")[1]
             out.append((STUB if why == "stub" else TIME if why == "27" else int(why), []))
         elif len(rest) == 3:
             out.append(((int(rest[0]), int(rest[1]), bytes.fromhex(rest[2]), shown), imps))
@@ -592,7 +621,7 @@ def check(source_path, cwd, vectors=24, change=None, calls=None, compiler=None, 
         pointers = [unit.type(p["type"]).kind == "ptr" for p in parms]
         booleans = [getattr(unit.type(p["type"]), "name", None) == "_Bool" for p in parms]
         for args in samples(node["name"], widths[1:], pointers, vectors, booleans):
-            plans.append((node, widths[0], [(p["type"]["qualType"], a) for p, a in zip(parms, args)]))
+            plans.append((node, widths[0], [(spelled(p), a) for p, a in zip(parms, args)]))
             owners.append((row, name))
     source, recorded, cannot = recorders(unit, functions, {r["name"] for r in rows if r["verdict"] == "emitted"},
                                          (pathlib.Path(cwd) / source_path).read_bytes())
