@@ -509,12 +509,15 @@ class KernelUnits(unittest.TestCase):
         self.assertEqual({n: v for n, v in judged.items() if v == (24, 0)},
                          {n: (24, 0) for n in ("bump", "scale", "from_base", "below_zero", "steps",
                                                "counted", "none_given", "five", "use_five", "main",
-                                               "second", "peek_total", "add_total", "after_peek", "depth",
+                                               "second", "call_again", "box", "slot_value", "peek_total", "add_total", "after_peek", "depth",
                                                "through_helper", "chilly", "tally", "via_fn", "wrap_2", "noted", "after_add")})   # these last by a stand-in's answers
         self.assertEqual(judged["drop_pair"], (0, 0))
         by = {r["name"]: r for r in rows}
         self.assertEqual((by["depth"]["agree"], by["depth"]["stood"]), (24, 6))   # where its stack runs out, a stand-in answers its call to itself
         self.assertEqual((by["down"]["verdict"], by["from_asm"]["verdict"]), ("refused", "refused"))
+        self.assertEqual((by["call_again"]["stood"], by["box"]["stood"]), (0, 0))   # an alias, and a callee with a build-time check: each ran
+        self.assertGreater(by["boxed"]["agree"], 0)   # a function that holds a build-time check itself; where the check would fail, no claim
+        self.assertEqual((by["boxed"]["differ"], by["boxed"]["cause"]), (0, None))
         self.assertEqual((by["after_add"]["stood"], by["after_peek"]["stood"]), (24, 0))   # only a callee that changes a named global is stood in for
         for name in ("through_helper", "chilly", "tally", "via_fn", "wrap_2", "noted"):   # each calls a function with no body here: a stand-in answers
             self.assertEqual((by[name]["differ"], by[name]["stubbed"]), (0, 0), name)
@@ -569,6 +572,10 @@ class KernelUnits(unittest.TestCase):
             self.assertEqual(r.stdout.decode(), "".join(t + "\n" for t in emitted).replace("\n", os.linesep))
             lifted = {x["name"]: x for x in json.loads(records.read_text())["lifted"]}
         self.assertEqual(lifted["k_from_base_u0"]["globals"], [{"name": "g_shared_base", "symbol": "shared_base", "unit": None}])
+
+    def test_a_callee_that_compiles_only_inside_its_caller_is_stood_in_for(self):
+        rows = {r["name"]: r for r in self.unit("constasm")}
+        self.assertEqual([(rows[n]["agree"], rows[n]["differ"], rows[n]["stood"]) for n in ("add_four", "twice_here")], [(24, 0, 24), (24, 0, 0)])
 
     def test_an_extern_object_of_a_type_never_completed_gets_raw_storage(self):
         rows = {r["name"]: r for r in self.unit("opaque")}

@@ -325,7 +325,8 @@ def record_layouts(compiler, flags, source, cwd, names, types, unnamed, tagged):
     kernel writes them, is printed unpacked, and sizeof in the same unit is then wrong too (clang 22.1.8,
     measured; tests/c/packed.c). Here the unit is included whole and each record is then asked for its
     size, which lays it out as written."""
-    tail = "".join(f"typedef char uorc_layout_{i}[sizeof({n})];\n" for i, n in enumerate(sorted(names)))
+    # a record's name may also be a macro's, which would be written out in its place
+    tail = "".join(f"#undef {n.split()[-1]}\ntypedef char uorc_layout_{i}[sizeof({n})];\n" for i, n in enumerate(sorted(names)))
     text = '#include "' + str(source).replace("\\", "/") + '"\n' + tail
     dump = run(compiler, flags + ["-w", "-fsyntax-only", "-Xclang", "-fdump-record-layouts", "-x", "c", "-"], cwd, stdin=text.encode())
     return ByPlace(layouts(dump, types, unnamed, tagged))

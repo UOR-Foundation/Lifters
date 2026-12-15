@@ -155,3 +155,33 @@ int after_peek(int x)
 	total = x;
 	return peek_total(3) + total;   /* the callee changed none: compared with the callee's own answer */
 }
+
+int scale_again(int x) __attribute__((alias("scale")));   /* another name of a function defined here */
+
+int call_again(int x)
+{
+	return scale_again(x) + 1;
+}
+
+static inline int boxed(int x, int n)
+{
+	extern void too_big(void) __attribute__((__error__("n is " "over \"7\"")));
+
+	if (n > 7)
+		too_big();   /* as BUILD_BUG_ON: an error unless the caller's constant shows the call is never made */
+	return x + n;
+}
+
+int box(int x)
+{
+	return boxed(x, 3);
+}
+
+struct slot { int v; };
+
+int slot_value(const struct slot *p)
+{
+	return p->v;
+}
+
+#define slot slots[0]   /* a macro with the name of a struct */

@@ -94,17 +94,36 @@ def after_preprocessing(flags):
 
 
 def preprocessed(compiler, flags, source, cwd, wanted):
-    """The unit's text after preprocessing, and in it the node of each wanted function. No macro is left in that text,
-    so a call a macro wrote has a place of its own, where the recorder can be put."""
+    """The unit's text after preprocessing, in it the node of each wanted function, the names of its functions that
+    hold assembly, and those of the functions declared only to be an error when called. No macro is left in that text, so a call a macro wrote has a place of its own, where the recorder can
+    be put. A function declared to be an error where a call of it is left, as BUILD_BUG_ON's is, loses that attribute: a
+    recorder calls an inline function by itself, without the constant arguments its callers give, and so cannot show
+    that such a call is never made. One that is made jumps into memory that does not run."""
+    import re
     import tempfile
     from . import signatures
     with tempfile.TemporaryDirectory() as folder:
         path = str(pathlib.Path(folder) / "unit.c").replace("\\", "/")
         signatures.run(compiler, list(flags) + ["-w", "-E", str(source).replace("\\", "/"), "-o", path], cwd)
-        nodes = {n["name"]: n for n, _ in signatures.top_level(
-            compiler, after_preprocessing(flags) + ["-w", "-fsyntax-only", "-Xclang", "-ast-dump=json", path], cwd)
-            if n.get("kind") == "FunctionDecl" and n.get("name") in wanted and any(c.get("kind") == "CompoundStmt" for c in n.get("inner", []))}
-        return pathlib.Path(path).read_bytes(), nodes
+        checks = set()
+
+        def blank(m):
+            named = re.search(rb"(\w+)\s*\([^()]*\)\s*$", m.string[max(0, m.start() - 200):m.start()])
+            if named:
+                checks.add(named.group(1).decode())
+            return b" " * len(m.group())
+        text = re.sub(rb'__attribute__\(\((?:__error__|error)\((?:\s*"(?:[^"\\\n]|\\.)*")+\s*\)\)\)', blank,
+                      pathlib.Path(path).read_bytes())
+        pathlib.Path(path).write_bytes(text)
+        nodes, assembly = {}, set()
+        for n, raw in signatures.top_level(compiler, after_preprocessing(flags) + ["-w", "-fsyntax-only", "-Xclang", "-ast-dump=json", path], cwd):
+            if n.get("kind") != "FunctionDecl" or not any(c.get("kind") == "CompoundStmt" for c in n.get("inner", [])):
+                continue
+            if n["name"] in wanted:
+                nodes[n["name"]] = n
+            if '"GCCAsmStmt"' in raw:
+                assembly.add(n["name"])
+        return text, nodes, assembly, checks
 
 
 def tools():
@@ -270,8 +289,11 @@ def passed(unit, n, decl):
     return own_ + more
 
 
-def recorders(unit, functions, emitted, source):
+def recorders(unit, functions, emitted, source, never=(), checks=()):
     """The source with each call an emitted function makes renamed to a recorder, and the recorders' C.
+    never: callees a recorder must not name, since they do not compile by themselves; a stand-in answers for each.
+    checks: functions that are an error when called: a compiler that builds the file has shown no call of one is made, so
+    none is recorded, and an original that did reach one would crash and make no claim.
     Returns (source, recorders text, names of functions whose calls could not be recorded, with why)."""
     edits, wanted, cannot, variants = [], {}, {}, {}
     for node in functions:
@@ -286,6 +308,8 @@ def recorders(unit, functions, emitted, source):
             if f.get("kind") != "DeclRefExpr" or f["referencedDecl"]["kind"] != "FunctionDecl":
                 continue
             name, begin = f["referencedDecl"]["name"], f["range"]["begin"]
+            if name in checks:
+                continue
             if name in modelled.INLINE:
                 continue   # the model computes it in place: not a boundary, nothing to record
             decl = unit.decls.get(name)
@@ -329,12 +353,14 @@ def recorders(unit, functions, emitted, source):
         formals = ", ".join(f"__typeof__({spelled(p)}) a{i}" for i, p in enumerate(parms)) or "void"
         actuals = ", ".join(f"a{i}" for i in range(len(parms)))
         answers = stands(unit, name)
+        if name in never and not answers:
+            raise modelled.Refuse("harness", f"does not compile: {name}, which no stand-in answers for")
         given, call = f'uorc_stand("{name}", {answers})', f"callee({actuals})"
         if rt.kind == "void":
-            make = f"if (uorc_alone) {given}; else {call};" if answers else f"{call};"
+            make = f"{given};" if name in never else f"if (uorc_alone) {given}; else {call};" if answers else f"{call};"
         else:
             own_type = f"__typeof__({result['c_type']})"
-            make = f"{own_type} r = " + (f"uorc_alone ? ({own_type}){given} : {call};" if answers else f"{call};")
+            make = f"{own_type} r = " + (f"({own_type}){given};" if name in never else f"uorc_alone ? ({own_type}){given} : {call};" if answers else f"{call};")
         back = "0ULL" if rt.kind == "void" else f"(unsigned long long)({lift.UNSIGNED[rt.bits]})r"
         before, shown, after = [], [], []
         for i, p in enumerate(parms):
@@ -365,7 +391,7 @@ def recorders(unit, functions, emitted, source):
 	for (int i = 0; i < uorc_used; i++) was[i] = uorc_arena[i];
 	{' '.join(before)}
 	uorc_span_clear();
-	__typeof__({name}) *volatile callee = {name};   /* volatile: a callee declared const or pure is still called here, before its record */
+	{"" if name in never else f"__typeof__({name}) *volatile callee = {name};"}   /* volatile: a callee declared const or pure is still called here, before its record */
 	int stood = uorc_stood;
 	uorc_stood = 0;
 	{make}
@@ -925,11 +951,15 @@ def check(source_path, cwd, vectors=24, change=None, calls=None, compiler=None, 
             owners.append((row, name))
     names = {r["name"] for r in rows if r["verdict"] == "emitted"}
     under = harness_flags(flags, source_path) if flags is not None else list(lift.DIALECT)
-    text, placed = preprocessed(compiler or "clang", under, source_path, cwd, names)
-    source, recorded, cannot = recorders(unit, [placed[n] for n in sorted(names & set(placed))], names, text)
-    cannot.update({n: "a function not found in the preprocessed text" for n in names - set(placed)})
-    if "bool" not in unit.types.typedefs:
-        source = b"#define bool _Bool\n" + source   # as <stdbool.h> has it: a recorder may write the type by that name
+    text, placed, assembly, checks = preprocessed(compiler or "clang", under, source_path, cwd, names)
+
+    def recording(never=()):
+        source, recorded, cannot = recorders(unit, [placed[n] for n in sorted(names & set(placed))], names, text, never, checks)
+        cannot.update({n: "a function not found in the preprocessed text" for n in names - set(placed)})
+        if "bool" not in unit.types.typedefs:
+            source = b"#define bool _Bool\n" + source   # as <stdbool.h> has it: a recorder may write the type by that name
+        return source, recorded, cannot
+    source, recorded, cannot = recording()
     for row in rows:
         if row["name"] in cannot:
             row["cause"] = "calls not recorded: " + cannot[row["name"]]
@@ -958,9 +988,18 @@ def check(source_path, cwd, vectors=24, change=None, calls=None, compiler=None, 
     if flags is not None:   # a unit's headers declare far more than it uses: stub and give storage only to what a body names
         weak &= unit.referenced
         absent = (absent | unit.referenced) & unit.declared_only
-    answers = originals(source, plans, absent, recorded, [[(p, sym, i, n, w) for p, sym, i, n, w in gl] for gl in named], weak,
+    def run(source, recorded):
+        return originals(source, plans, absent, recorded, [[(p, sym, i, n, w) for p, sym, i, n, w in gl] for gl in named], weak,
                         after_preprocessing(under) if flags is not None else None, cwd,
                         unit.types.model if flags is not None else None, {w: sized(unit, unit.globals[w]) for w in weak}, flat, {n: stands(unit, n) for n in absent})   # a function the file only declares gets a body that traps, so the file links
+    try:
+        answers = run(source, recorded)
+    except modelled.Refuse as r:
+        if "inline asm" not in str(r) or not assembly:
+            raise
+        # an inline function whose assembly needs a constant argument compiles only inside its caller: none is called by a recorder
+        source, recorded, _ = recording(assembly)
+        answers = run(source, recorded)
     if answers is None:
         raise RuntimeError("the compiled original did not finish the planned calls")
     machine = evaluate.Machine(evaluate.read_definitions(prelude_text(prelude) + "\n" + "\n".join(texts)))
