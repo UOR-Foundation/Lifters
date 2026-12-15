@@ -310,6 +310,32 @@ class Agree(unittest.TestCase):
             rows = self.judged(self.NOWHERE, change=lambda t: t.replace(f"({was} : UInt64)", f"({now} : UInt64)") if f"k_{name}_u0" in t else t)
             self.assertGreater(rows[name]["differ"], 0, name)
 
+    # memory of the shape the types say: an argument as large as its struct, and behind a pointer in it an object of its type
+    SHAPED = ("struct ring { struct ring *next, *prev; };\nstruct part { int a; int b[3]; struct part *more; };\n"
+              "struct whole { int n; char pad[280]; int far; struct part *part; const char *name; struct ring ring; };\n"
+              "int far_field(struct whole *w)\n{\n\treturn w->far;\n}\n"
+              "int through(struct whole *w)\n{\n\treturn w->part ? w->part->b[1] : 77;\n}\n"
+              "int twice(struct whole *w)\n{\n\treturn w->part && w->part->more ? w->part->more->a : 78;\n}\n"
+              "void store(struct whole *w, int n)\n{\n\tif (w->part)\n\t\tw->part->b[2] = n ^ 79;\n}\n"
+              "int unguarded(struct whole *w)\n{\n\treturn w->part->a;\n}\n"
+              "int length(struct whole *w)\n{\n\tint n = 0;\n\n\tif (!w->name)\n\t\treturn 80;\n\twhile (w->name[n])\n\t\tn++;\n\treturn n;\n}\n"
+              "int empty(struct whole *w)\n{\n\treturn w->ring.next == &w->ring;\n}\n")
+
+    def test_the_sample_memory_has_the_shape_its_types_say(self):
+        seen = []
+        rows = self.judged(self.SHAPED, seen=seen)
+        self.assertEqual({name: (row["agree"], row["differ"]) for name, row in rows.items()},
+                         {"far_field": (24, 0), "through": (24, 0), "twice": (24, 0), "store": (24, 0), "unguarded": (21, 0), "length": (24, 0), "empty": (24, 0)})
+        answers = {name: {c["result"] for c in seen if c["function"] == name} for name in rows}
+        self.assertIn(77, answers["through"])             # a pointer is null in some calls,
+        self.assertGreater(len(answers["through"]), 10)   # and in most it leads to bytes of its own
+        self.assertEqual(answers["empty"], {1})           # a ring starts as one of no members
+
+    def test_a_planted_defect_behind_a_pointer_is_seen(self):
+        for was, now, name in ((284, 280, "far_field"), (77, 76, "through"), (79, 78, "store"), (80, 81, "length")):
+            rows = self.judged(self.SHAPED, change=lambda t: t.replace(f"({was} : UInt64)", f"({now} : UInt64)").replace(f"({was} : UInt32)", f"({now} : UInt32)") if f"k_{name}_u0" in t else t)
+            self.assertGreater(rows[name]["differ"], 0, name)
+
     def test_a_callee_that_takes_a_va_list_is_recorded_by_its_type(self):
         rows = self.counted("typedef __builtin_va_list va_list;\nint vshow(int to, va_list args);\n"
                             "int pass(int to, va_list args)\n{\n\treturn vshow(to, args);\n}\nint next(int n)\n{\n\treturn n ^ 1;\n}\n")
