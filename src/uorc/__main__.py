@@ -12,7 +12,7 @@
   python -m uorc modelled --cmd FILE.cmd | FILE.c [--root DIR] [--records FILE]
                                    write each function of FILE.c as a definition over the shared model of memory
                                    (values as UInt64, memory as a map of bytes); the prelude it names is not included
-  python -m uorc agree --cmd FILE.cmd | FILE.c [--root DIR] [--calls DIR]
+  python -m uorc agree --cmd FILE.cmd | FILE.c [--root DIR] [--calls DIR] [--part K/N]
                                    run each such definition against the original compiled by clang, on sampled calls,
                                    comparing the result and every byte of memory; needs UORC_MODELLED (see agree.py).
                                    --records and --calls write what the other lane's workspace.py and compiled driver read
@@ -141,7 +141,7 @@ def main(argv):
     if cmd == "agree":
         opts, rest, i = {}, [], 1
         while i < len(argv):
-            if argv[i] in ("--cmd", "--root", "--calls") and i + 1 < len(argv):
+            if argv[i] in ("--cmd", "--root", "--calls", "--part") and i + 1 < len(argv):
                 opts[argv[i]] = argv[i + 1]
                 i += 2
             else:
@@ -150,12 +150,19 @@ def main(argv):
         if bool(rest) == ("--cmd" in opts) or len(rest) > 1 or any(r.startswith("--") for r in rest):
             print(__doc__, file=sys.stderr)
             return 2
+        part = None
+        if "--part" in opts:   # K/N: every Nth function from the Kth on, K from 0
+            k, _, n = opts["--part"].partition("/")
+            if not (k.isdigit() and n.isdigit() and int(k) < int(n)):
+                print(__doc__, file=sys.stderr)
+                return 2
+            part = (int(k), int(n))
         try:
             if "--cmd" in opts:
                 compiler, flags, source = signatures.read_command(opts["--cmd"])
-                rows = agree.check(source, opts.get("--root") or ".", calls=opts.get("--calls"), compiler=compiler, flags=flags)
+                rows = agree.check(source, opts.get("--root") or ".", calls=opts.get("--calls"), compiler=compiler, flags=flags, part=part)
             else:
-                rows = agree.check(rest[0].replace("\\", "/"), opts.get("--root") or ".", calls=opts.get("--calls"))
+                rows = agree.check(rest[0].replace("\\", "/"), opts.get("--root") or ".", calls=opts.get("--calls"), part=part)
         except (modelled.Refuse, signatures.Refused) as r:
             print(f"refused: {r}", file=sys.stderr)
             return 1

@@ -276,6 +276,10 @@ ends after its second object, a list's head starts as an empty list, and bytes a
 hold a zero. Every other pointer keeps random bytes and leads nowhere. `prove` states no call whose
 sample memory is over 384 bytes.
 
+`agree --part K/N` compares every Nth function of the file from the Kth on (K from 0) and prints only
+those, so a file with many functions can be compared in N runs. The samples of a function depend on its
+place among the calls of its run, so its counts in parts and in one run need not be equal.
+
 For calls, `agree` renames each call site in the emitted functions to a recorder, which prints the
 callee's arguments, the bytes it wrote into the arenas and its result; the model's imports are answered
 from those records, as the other lane's driver answers them.
