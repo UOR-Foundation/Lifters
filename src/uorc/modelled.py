@@ -341,9 +341,7 @@ class Function:
         if kind == "CallExpr":
             return self.call(e, t, cx)
         if kind == "CompoundAssignOperator":   # used as a value: the value written; the place is worked out once
-            where = self.place(e["inner"][0], cx)
-            self.effect(e, cx, where=where)
-            return self.read(where, cx)[0], t
+            return self.read(self.compound(e, cx), cx)[0], t
         if kind == "GenericSelectionExpr":
             chosen = [a for a in e.get("inner", []) if a.get("selected")]
             if len(chosen) != 1 or not chosen[0].get("inner"):
@@ -506,9 +504,8 @@ class Function:
             self.effect(e["inner"][0], cx)
             return self.expr(e["inner"][1], cx)
         if op == "=":   # an assignment used as a value: the value written
-            where = self.place(e["inner"][0], cx)
-            term = cx.let(self.expr(e["inner"][1], cx)[0])
-            self.write(where, term, cx)
+            term = cx.let(self.expr(e["inner"][1], cx)[0])   # the right side first, as clang compiles it
+            self.write(self.place(e["inner"][0], cx), term, cx)
             return term, t
         if op in ("&&", "||"):
             a, _ = self.expr(e["inner"][0], cx)
@@ -642,24 +639,13 @@ class Function:
         if kind == "ParenExpr":
             return self.effect(e["inner"][0], cx)
         if kind == "BinaryOperator" and e["opcode"] == "=":
-            where = self.place(e["inner"][0], cx)
-            if where[2].kind == "rec":
-                return self.copy(where, e["inner"][1], cx)
-            term, _ = self.expr(e["inner"][1], cx)
-            return self.write(where, term, cx)
+            if self.unit.type(e["type"]).kind == "rec":   # a whole struct: clang works the place out first
+                return self.copy(self.place(e["inner"][0], cx), e["inner"][1], cx)
+            term = cx.let(self.expr(e["inner"][1], cx)[0])   # C leaves the order open: the right side first, as clang compiles it
+            return self.write(self.place(e["inner"][0], cx), term, cx)
         if kind == "CompoundAssignOperator":
-            where, op = (where or self.place(e["inner"][0], cx)), e["opcode"][:-1]
-            (old, t), (b, tb) = self.read(where, cx), self.expr(e["inner"][1], cx)
-            if t.kind == "ptr":
-                if op not in ("+", "-") or t.to is None:
-                    raise Refuse("node: CompoundAssignOperator", "on a pointer")
-                step = self.scaled(b, tb, self.unit.type(t.to), cx)
-                return self.write(where, f"({'kAdd' if op == '+' else 'kSub'} {old} {step})", cx)
-            mid = self.unit.type(e["computeResultType"])
-            if mid.kind != "int" or tb.kind != "int":
-                raise Refuse("node: CompoundAssignOperator", "on other than integers")
-            value = self.arithmetic(op, self.convert(old, t, mid), b, mid, tb, e["inner"][1], cx)
-            return self.write(where, self.convert(value, mid, t), cx)
+            self.compound(e, cx)
+            return
         if kind == "UnaryOperator" and e["opcode"] in ("++", "--"):
             if where is None:
                 where = self.place(e["inner"][0], cx)
@@ -671,6 +657,27 @@ class Function:
                 raise Refuse("pointer arithmetic on a function pointer")
             return self.write(where, cut(f"({'kAdd' if e['opcode'] == '++' else 'kSub'} {old} {step})", t.bits), cx)
         self.expr(e, cx)
+
+    def compound(self, e, cx):
+        """x OP= e; the place written. The right side comes first: to a call in it the assignment is one evaluation
+        (C11 6.5.16.2p3), so x is read after the call has returned, with what the call wrote there."""
+        op = e["opcode"][:-1]
+        b, tb = self.expr(e["inner"][1], cx)
+        b = cx.let(b)
+        where = self.place(e["inner"][0], cx)
+        old, t = self.read(where, cx)
+        if t.kind == "ptr":
+            if op not in ("+", "-") or t.to is None:
+                raise Refuse("node: CompoundAssignOperator", "on a pointer")
+            step = self.scaled(b, tb, self.unit.type(t.to), cx)
+            self.write(where, f"({'kAdd' if op == '+' else 'kSub'} {old} {step})", cx)
+            return where
+        mid = self.unit.type(e["computeResultType"])
+        if mid.kind != "int" or tb.kind != "int":
+            raise Refuse("node: CompoundAssignOperator", "on other than integers")
+        value = self.arithmetic(op, self.convert(old, t, mid), b, mid, tb, e["inner"][1], cx)
+        self.write(where, self.convert(value, mid, t), cx)
+        return where
 
     def done(self, memory, value):
         return f"(ctor Option.some [Ran] (ctor Ran.returned {memory} {value}))"
