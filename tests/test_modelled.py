@@ -248,6 +248,47 @@ class Agree(unittest.TestCase):
         rows = self.judged(text, change=lambda t: t.replace("(1234567 : UInt64)", "(1234568 : UInt64)"))   # the planted defect
         self.assertGreater(rows["hold"]["differ"], 0)   # a wrong value beside the address is still seen
 
+    def counted(self, text):
+        """Each function's calls add up: the harness compiled, ran, and every call was read."""
+        rows = self.judged(text)
+        for name, row in rows.items():
+            self.assertEqual((name, row["cause"], row["differ"], row["agree"] + row["no_claim"]), (name, None, 0, 24))
+        return rows
+
+    def test_a_callee_that_never_returns_is_recorded_by_its_type(self):
+        rows = self.counted("void __attribute__((noreturn)) die(int code);\nvoid leave(int code)\n{\n\tdie(code);\n}\n"
+                            "int next(int n)\n{\n\treturn n ^ 1;\n}\n")
+        self.assertEqual((rows["leave"]["no_claim"], rows["next"]["agree"]), (24, 24))
+
+    def test_a_callee_that_takes_a_va_list_is_recorded_by_its_type(self):
+        rows = self.counted("typedef __builtin_va_list va_list;\nint vshow(int to, va_list args);\n"
+                            "int pass(int to, va_list args)\n{\n\treturn vshow(to, args);\n}\nint next(int n)\n{\n\treturn n ^ 1;\n}\n")
+        self.assertEqual(rows["next"]["agree"], 24)
+
+    def test_a_callee_the_compiler_may_move_is_called_before_its_record(self):
+        # gcd is declared const, so its call may be moved to where its value is used: after the record had begun
+        rows = self.counted("unsigned int __attribute__((const)) gcd(unsigned int a, unsigned int b);\n"
+                            "unsigned int lcm(unsigned int a, unsigned int b)\n{\n\tif (a && b)\n\t\treturn (a / gcd(a, b)) * b;\n\treturn 0;\n}\n")
+        self.assertGreater(rows["lcm"]["agree"], 0)      # a zero argument: no call
+        self.assertGreater(rows["lcm"]["no_claim"], 0)   # gcd has no body here
+
+    def test_a_symbol_the_file_defines_in_assembly_is_not_defined_again(self):
+        self.counted('__asm__(".globl tramp\\ntramp: lea 1(%rdi), %eax\\n ret");\nint tramp(int n);\n'
+                     "int use(int n)\n{\n\treturn tramp(n);\n}\nint next(int n)\n{\n\treturn n ^ 1;\n}\n")
+
+    def test_a_crash_after_much_was_recorded_loses_only_that_call(self):
+        # the records fill the output buffer, so part of one is already written when the call crashes
+        rows = self.counted("static __attribute__((noinline)) unsigned int mix(unsigned int a)\n{\n\treturn a * 3;\n}\n"
+                            "unsigned int many(unsigned int *p, unsigned long at)\n{\n\tunsigned int i, sum = 0;\n\n"
+                            "\tfor (i = 0; i < 300; i++)\n\t\tsum += mix(i);\n\tp[at << 20] = sum;\n\treturn sum;\n}\n"
+                            "unsigned int next(unsigned int n)\n{\n\treturn n ^ 1;\n}\n")
+        self.assertGreater(rows["many"]["no_claim"], 0)
+        self.assertEqual(rows["next"]["agree"], 24)
+
+    def test_a_file_that_hides_its_symbols_still_links_the_harness(self):
+        rows = self.counted("#pragma GCC visibility push(hidden)\nint next(int n)\n{\n\treturn n ^ 1;\n}\n")
+        self.assertEqual(rows["next"]["agree"], 24)
+
     def test_an_original_that_never_returns_is_no_claim(self):
         # i != n steps by 2: for an odd n it goes round for ever, and the calls after it must still be made
         rows = self.judged("unsigned int until(unsigned int *p, unsigned int n)\n{\n\tunsigned int i = 0;\n\n\twhile (i != (n & 7)) {\n\t\t*(volatile unsigned int *)p = i;\n\t\ti += 2;\n\t}\n\treturn i;\n}\n\n"
