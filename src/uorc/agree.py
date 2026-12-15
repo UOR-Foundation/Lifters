@@ -20,15 +20,17 @@ import random
 
 from . import lift, modelled
 
-ARENA, SLOTS, FUEL = 64, 6, 1_000_000
+ARENA, SLOTS = 64, 6
+FUEL = 50_000   # rounds of a loop this slow evaluator goes, about 3 s; past them, no claim (the other lane's compiled driver goes 1,000,000)
 
 # A kernel unit's flags that make code only a kernel can run or link: the harness is a user-space program,
 # so these go and every -D, -I and -include stays, and the preprocessed text is the kernel's own.
 KERNEL_ONLY = ("-ffreestanding", "-mno-red-zone", "-pg", "-mfentry", "-mskip-rax-setup", "-nostdlib", "-mrecord-mcount", "-mnop-mcount")
 KERNEL_ONLY_PREFIX = ("-mcmodel=", "-mindirect-branch", "-mfunction-return", "-mretpoline", "-mharden-sls", "-fpatchable-function-entry",
                       "-fsanitize", "-mstack-protector-guard", "-fstack-protector", "-mpreferred-stack-boundary", "-mstack-alignment")
-LIBC = {"printf", "fflush", "fork", "waitpid", "_exit", "main", "memcpy", "memset", "memmove", "memcmp"}   # the harness and the compiler call these
+LIBC = {"printf", "fflush", "fork", "waitpid", "_exit", "main", "setitimer", "memcpy", "memset", "memmove", "memcmp"}   # the harness and the compiler call these
 COMPILE_FAILED = 125
+TIME, TIME_LIMIT = "time", 50000   # a call that had not returned after this many microseconds of its own processor time
 STUB, STUB_EXIT = "stub", 97   # a call that reached a function the harness only stubs; the exit status that says so
 OPAQUE = 4096   # bytes of storage for an extern object whose type the unit never completes
 
@@ -364,6 +366,7 @@ int uorc_fflush(void *) __asm__("fflush");
 int uorc_fork(void) __asm__("fork");
 int uorc_waitpid(int, int *, int) __asm__("waitpid");
 void uorc_exit(int) __asm__("_exit");
+int uorc_timer(int, const long *, void *) __asm__("setitimer");
 {lift.MODEL_ASSERT if model is None else model_assert(model)}
 static unsigned char uorc_arena[{SLOTS}][{ARENA}] __attribute__((aligned(16)));
 static unsigned long long uorc_r;
@@ -454,7 +457,11 @@ static int uorc_child(void)
 	int status = 0, pid;
 	uorc_fflush(0);
 	pid = uorc_fork();
-	if (pid == 0) return 1;
+	if (pid == 0) {{   /* a loop on sampled values may never end: SIGPROF ends the call, counted in processor time, so a busy machine does not */
+		static const long limit[4] = {{0, 0, 0, {TIME_LIMIT}}};
+		uorc_timer(2, limit, 0);
+		return 1;
+	}}
 	uorc_waitpid(pid, &status, 0);
 	if (status != 0 && (status & 127) == 0 && ((status >> 8) & 255) == {STUB_EXIT}) {{ uorc_printf("stopped:stub\\n"); uorc_fflush(0); }}
 	else if (status != 0) {{ uorc_printf("stopped:%d\\n", status & 127); uorc_fflush(0); }}   /* the call ended the process: a trap, as on a division by zero */
@@ -501,7 +508,7 @@ int main(void)
         shown = [(int(a, 16), bytes.fromhex(b), bytes.fromhex(c)) for _, a, b, c in (w.split(":") for w in words if w.startswith("g:"))]
         if len(rest) == 1 and rest[0].startswith("stopped:"):
             why = rest[0].split(":")[1]   # the call ended the process: what it recorded before is lost with it
-            out.append((STUB if why == "stub" else int(why), []))
+            out.append((STUB if why == "stub" else TIME if why == "27" else int(why), []))
         elif len(rest) == 3:
             out.append(((int(rest[0]), int(rest[1]), bytes.fromhex(rest[2]), shown), imps))
         else:
@@ -525,6 +532,8 @@ def judge(machine, name, registers, base, before, result, after, signal=None, re
         return "no claim"   # the original stopped before its globals were shown
     if signal is not None and signal != 4 and modelled.BOUNDARIES.get(name):
         return "no claim"   # the original died (its stack ran out, or a callee faulted) and the calls it recorded died with it
+    if signal in (STUB, TIME, 11):   # the original reached a function no unit here defines, or never returned, or crashed on an
+        return "no claim"   # address no window holds: nothing to compare (the other lane's judge.lex, aCrashedOriginalIsNeverADifference)
     memory = {base + i: b for i, b in enumerate(before)}
     for address, was, _ in shown:
         memory.update({address + i: b for i, b in enumerate(was)})
@@ -532,11 +541,6 @@ def judge(machine, name, registers, base, before, result, after, signal=None, re
     if answer[0] == "Option.none":
         return "no claim"
     ran = answer[1]
-    if signal == STUB:
-        return "no claim"   # the original reached a function no unit here defines: the call tests nothing
-    if signal == 11:
-        return "no claim"   # the original crashed on an address no window holds: nothing to compare (the other lane's
-        # judge.lex, aCrashedOriginalIsNeverADifference)
     if after is None:   # the original stopped; an illegal instruction is a trap the model must also reach
         return "agree" if signal == 4 and ran[0] == "Ran.trapped" else "differ"
     if ran[0] != "Ran.returned":
@@ -650,7 +654,7 @@ def calls_line(registers, pointers, base, before, result, after, answer, records
     Then a word per recorded callee (imp:...) and per global the model names, in its parameters' order:
     g:ADDRESS:BEFORE:AFTER, the global's address in the original and its bytes around the call."""
     regs = (registers + [0] * 6)[:6]
-    trap = {8: "trap:fpe", 11: "trap:segv", 4: "trap:ill", STUB: "trap:stub"}.get(answer, "trap:segv") if after is None else None
+    trap = {8: "trap:fpe", 11: "trap:segv", 4: "trap:ill", STUB: "trap:stub", TIME: "trap:time"}.get(answer, "trap:segv") if after is None else None
     windows = []
     for at, is_pointer in enumerate(pointers):
         if is_pointer:
