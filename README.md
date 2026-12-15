@@ -279,6 +279,10 @@ answers with a value chosen by its name and the call's number (an integer, 0 or 
 pointer), writes nothing, and the record says `stub`; the model is told the same answer. Such a call
 tests the caller given that answer, not the callee, and `agree` counts these calls apart. A callee that
 never returns, or whose result is not one value, still ends the call: no claim.
+When a call ends the process other than by an illegal instruction, it is made once more with a
+stand-in answering for every recorded callee: a callee that only a kernel can run says nothing about
+its caller. A caller that crashes by itself stays no claim. A pointer read from the sample memory leads
+nowhere; one that is passed on is recorded by its value.
 On `tests/c/frame.c`: 13 of 13 emitted, 273 calls agree, 0 differ, 39 no claim (reads before a write,
 and an out-array the caller never wrote). A pointer a callee is given into the caller's frame is
 recorded as the bytes behind it (`*HEX`), and what the callee leaves there as `aK+off=hex`; the

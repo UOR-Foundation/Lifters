@@ -28,7 +28,7 @@ FUEL = 50_000   # rounds of a loop this slow evaluator goes, about 3 s; past the
 KERNEL_ONLY = ("-ffreestanding", "-mno-red-zone", "-pg", "-mfentry", "-mskip-rax-setup", "-nostdlib", "-mrecord-mcount", "-mnop-mcount")
 KERNEL_ONLY_PREFIX = ("-mcmodel=", "-mindirect-branch", "-mfunction-return", "-mretpoline", "-mharden-sls", "-fpatchable-function-entry",
                       "-fsanitize", "-mstack-protector-guard", "-fstack-protector", "-mpreferred-stack-boundary", "-mstack-alignment")
-LIBC = {"printf", "fflush", "fork", "waitpid", "_exit", "main", "setitimer", "memcpy", "memset", "memmove", "memcmp"}   # the harness and the compiler call these
+LIBC = {"printf", "fflush", "fork", "waitpid", "_exit", "main", "setitimer", "msync", "memcpy", "memset", "memmove", "memcmp"}   # the harness and the compiler call these
 COMPILE_FAILED = 125
 TIME, TIME_LIMIT = "time", 50000   # a call that had not returned after this many microseconds of its own processor time
 RECORDS, TIME_EXIT = 500, 98   # the calls one call may record: an endless loop of them would print until the machine's memory is full
@@ -259,7 +259,13 @@ def recorders(unit, functions, emitted, source):
         rt = unit.type(result["c_type"])
         formals = ", ".join(f"__typeof__({spelled(p)}) a{i}" for i, p in enumerate(parms)) or "void"
         actuals = ", ".join(f"a{i}" for i in range(len(parms)))
-        keep = "" if rt.kind == "void" else f"__typeof__({result['c_type']}) r = "
+        answers = stands(unit, name)
+        given, call = f'uorc_stand("{name}", {answers})', f"callee({actuals})"
+        if rt.kind == "void":
+            make = f"if (uorc_alone) {given}; else {call};" if answers else f"{call};"
+        else:
+            own_type = f"__typeof__({result['c_type']})"
+            make = f"{own_type} r = " + (f"uorc_alone ? ({own_type}){given} : {call};" if answers else f"{call};")
         back = "0ULL" if rt.kind == "void" else f"(unsigned long long)({lift.UNSIGNED[rt.bits]})r"
         before, shown, after = [], [], []
         for i, p in enumerate(parms):
@@ -276,7 +282,7 @@ def recorders(unit, functions, emitted, source):
                 size = None   # a byte pointer may reach any length: one object of its type claims nothing
             # the span: to the end of the local object the caller took the pointer from, when the call site said which;
             # else one object of the pointed-at type; else none, and the record is outside
-            before.append(f"const unsigned char *p{i} = (const unsigned char *)a{i}; int f{i} = a{i} && !uorc_in_arena(p{i});"
+            before.append(f"const unsigned char *p{i} = (const unsigned char *)a{i}; int f{i} = a{i} && !uorc_in_arena(p{i}) && !uorc_nowhere(p{i});"
                           f" int n{i} = uorc_span_of({i}, p{i}, {size or 0}); unsigned char b{i}[{modelled.STACK_LIMIT}];"
                           f" if (f{i}) for (int k = 0; k < n{i}; k++) b{i}[k] = ((const volatile unsigned char *)p{i})[k];")   # volatile: an object never written is still read as it lies
             shown.append(f'if (f{i}) {{ if (!n{i}) {{ uorc_lost = 1; uorc_printf("{sep}*"); }} else {{ uorc_printf("{sep}*"); for (int k = 0; k < n{i}; k++) uorc_printf("%02x", b{i}[k]); }} }}'
@@ -292,7 +298,7 @@ def recorders(unit, functions, emitted, source):
 	__typeof__({name}) *volatile callee = {name};   /* volatile: a callee declared const or pure is still called here, before its record */
 	int stood = uorc_stood;
 	uorc_stood = 0;
-	{keep}callee({actuals});
+	{make}
 	uorc_lost = 0;
 	if (++uorc_recorded > {RECORDS}) uorc_exit({TIME_EXIT});
 	uorc_printf("imp:{name}:%s:", uorc_stood ? "stub" : "real");   /* stub: a stand-in answered, here or further down */
@@ -374,7 +380,8 @@ def originals(source: bytes, plans, absent=(), recorded="", named=None, weak=(),
     filled with seeded bytes first, and each is shown after the call as g:ADDRESS:BEFORE:AFTER. weak: globals the file
     declares and does not define, given storage here so it links. flat: per plan, the arena offsets that hold a _Bool, and
     per global its own: each is kept to its low bit once filled. stand: how the stand-in for each absent function answers
-    (see stands); one not named there ends the call."""
+    (see stands); one not named there ends the call. A call that ends the process, but for an illegal instruction, is made
+    again with a stand-in for every recorded callee: one that cannot run here tells nothing of its caller."""
     lines = []
     complete = complete or {}
     named = named or [[] for _ in plans]
@@ -412,11 +419,13 @@ int uorc_fork(void) __asm__("fork");
 int uorc_waitpid(int, int *, int) __asm__("waitpid");
 void uorc_exit(int) __asm__("_exit");
 int uorc_timer(int, const long *, void *) __asm__("setitimer");
+int uorc_msync(void *, unsigned long, int) __asm__("msync");
+unsigned long long uorc_stand(const char *, int);
 {lift.MODEL_ASSERT if model is None else model_assert(model)}
 static unsigned char uorc_arena[{SLOTS}][{ARENA}] __attribute__((aligned(16)));
 static unsigned long long uorc_r;
 static int uorc_slot_reg[{SLOTS}] = {{{", ".join(["-1"] * SLOTS)}}};
-static int uorc_sep, uorc_lost, uorc_recorded, uorc_stood;
+static int uorc_sep, uorc_lost, uorc_recorded, uorc_stood, uorc_alone;   /* alone: a stand-in answers for every callee that is recorded */
 static unsigned uorc_seed;
 static const unsigned char *uorc_lo[6];
 static unsigned long uorc_n[6];
@@ -440,6 +449,17 @@ static int uorc_span_of(int k, const unsigned char *p, int fallback)
 static int uorc_in_arena(const unsigned char *p)
 {{
 	return p >= uorc_arena[0] && p < uorc_arena[0] + {SLOTS * ARENA};
+}}
+/* Whether a pointer comes from the sample memory, at most a struct's length on from one held there, and no memory is
+   at it: the model has the same value, so the value is recorded. Any other may be of a frame or of constant data,
+   which the model places elsewhere, and stays recorded by the bytes behind it. */
+static int uorc_nowhere(const unsigned char *p)
+{{
+	unsigned long at = (unsigned long)p;
+	for (int i = 0; i < {SLOTS * ARENA}; i += 8)
+		if (at - *(const volatile unsigned long *)(uorc_arena[0] + i) < 65536)
+			return uorc_msync((void *)(at & ~4095ul), 1, 1) != 0;   /* 1: MS_ASYNC, which fails where nothing is mapped */
+	return 0;
 }}
 static void uorc_writes(const unsigned char *was)
 {{
@@ -495,7 +515,7 @@ static void uorc_show(void)
 	uorc_fflush(0);
 	uorc_exit(0);
 }}
-/* A function no unit here defines. Its stand-in answers by its name and the call's number alone, so the same question
+/* A function no unit here defines, or in a call made again a recorded callee. Its stand-in answers by its name and the call's number alone, so the same question
    has the same answer; it writes nothing. The record says stub, and the model is told the same answer. */
 __attribute__((used)) unsigned long long uorc_stand(const char *name, int answers)
 {{
@@ -513,7 +533,10 @@ __attribute__((used)) unsigned long long uorc_stand(const char *name, int answer
 }}
 static int uorc_child(void)
 {{
-	int status = 0, pid;
+	int status, pid;
+	uorc_alone = 0;
+again:
+	status = 0;
 	uorc_fflush(0);
 	pid = uorc_fork();
 	if (pid == 0) {{   /* a loop on sampled values may never end: SIGPROF ends the call, counted in processor time, so a busy machine does not */
@@ -522,6 +545,11 @@ static int uorc_child(void)
 		return 1;
 	}}
 	uorc_waitpid(pid, &status, 0);
+	if (status != 0 && (status & 127) != 4 && !uorc_alone) {{   /* it may have died in a callee: once more, a stand-in answering for each */
+		uorc_alone = 1;
+		uorc_printf("again: ");
+		goto again;
+	}}
 	if (status != 0 && (status & 127) == 0 && ((status >> 8) & 255) == {STUB_EXIT}) {{ uorc_printf("stopped:stub\\n"); uorc_fflush(0); }}
 	else if (status != 0 && (status & 127) == 0 && ((status >> 8) & 255) == {TIME_EXIT}) {{ uorc_printf("stopped:time\\n"); uorc_fflush(0); }}
 	else if (status != 0) {{ uorc_printf("stopped:%d\\n", status & 127); uorc_fflush(0); }}   /* the call ended the process: a trap, as on a division by zero */
@@ -566,6 +594,7 @@ int main(void)
         raise modelled.Refuse("harness", "does not compile: " + (errors or text.strip().splitlines()[-1:] or ["clang refused it and said nothing"])[0][:200])
     out = []
     for ln in r.stdout.decode().splitlines():
+        ln = ln.rpartition("again:")[2]   # the call was made again with stand-ins: what the first one recorded is dropped
         words = ln.split()
         if ln.rpartition("stopped:")[1]:   # the call ended the process: what it recorded before is lost with it, though a
             words = ["stopped:" + ln.rpartition("stopped:")[2]]   # part may be here, where the records had filled the output's buffer
