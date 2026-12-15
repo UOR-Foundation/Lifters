@@ -126,6 +126,10 @@ def imports_for(records, registers, boundaries):
                             return "other"
                 return "unknown" if unknown else "same"
             verdicts = [(r, match(r)) for r in records if r.sym == sym]
+            same = [r for r, v in verdicts if v == "same"]
+            if any((r.ret, r.writes) != (same[0].ret, same[0].writes) for r in same):
+                return ("Option.none",)   # asked the same more than once and answered differently, by memory the recording
+                # does not show: which answer this call had is not known, so no claim
             for r, v in verdicts:
                 if v == "same":
                     after = dict(memory)
@@ -488,6 +492,9 @@ def judge(machine, name, registers, base, before, result, after, signal=None, re
     ran = answer[1]
     if signal == STUB:
         return "no claim"   # the original reached a function no unit here defines: the call tests nothing
+    if signal == 11:
+        return "no claim"   # the original crashed on an address no window holds: nothing to compare (the other lane's
+        # judge.lex, aCrashedOriginalIsNeverADifference)
     if after is None:   # the original stopped; an illegal instruction is a trap the model must also reach
         return "agree" if signal == 4 and ran[0] == "Ran.trapped" else "differ"
     if ran[0] != "Ran.returned":
@@ -495,9 +502,19 @@ def judge(machine, name, registers, base, before, result, after, signal=None, re
     then, value = ran[1], ran[2]
     if modelled.DATA_BASE <= value < modelled.STACK_BASE:
         return "no claim"   # an address of constant data the model placed: the original's is elsewhere
-    same = value == result and all(then.get(base + i) == b for i, b in enumerate(after))   # the arenas; a frame is the function's own
-    same = same and all(then.get(address + i) == b for address, _, now in shown for i, b in enumerate(now))
-    return "agree" if same else "differ"
+    places = [(base, after)] + [(address, now) for address, _, now in shown]   # the arenas and the globals; a frame is the function's own
+    wrong = {at + i for at, now in places for i, b in enumerate(now) if then.get(at + i) != b}
+    if value == result and not wrong:
+        return "agree"
+    if value == result and all(any(made_address(then, a) for a in range(at - 7, at + 1)) for at in wrong):
+        return "no claim"   # every byte that differs is of an address the model made up: the original's is elsewhere
+    return "differ"
+
+
+def made_address(memory, at):
+    """Whether the eight bytes at an address hold one the model made: of its constant data or of a frame."""
+    held = [memory.get(at + i) for i in range(8)]
+    return None not in held and modelled.DATA_BASE <= int.from_bytes(bytes(held), "little") < 2 * modelled.STACK_BASE
 
 
 def check(source_path, cwd, vectors=24, change=None, calls=None, compiler=None, flags=None, seen=None, emitted=None):
