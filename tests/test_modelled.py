@@ -285,7 +285,8 @@ class Agree(unittest.TestCase):
                "int own(int n)\n{\n\treturn *(volatile int *)(long)(halt(n) & 7);\n}\n")
 
     def test_a_stand_in_answers_for_a_callee_that_crashes(self):
-        rows = self.counted(self.CRASHES)
+        rows = self.judged(self.CRASHES)
+        self.assertEqual({rows[name]["verdict"] for name in ("halt", "lock")}, {"refused"})   # inline assembly: only their callers have a model
         for name in ("after", "locked"):
             self.assertEqual((name, rows[name]["agree"], rows[name]["stood"]), (name, 24, 24))
         self.assertEqual((rows["own"]["agree"], rows["own"]["no_claim"]), (0, 24))   # the function itself crashes: still nothing to compare
@@ -482,10 +483,10 @@ class KernelUnits(unittest.TestCase):
         self.assertEqual({n: v for n, v in judged.items() if v == (24, 0)},
                          {n: (24, 0) for n in ("bump", "scale", "from_base", "below_zero", "steps",
                                                "counted", "none_given", "five", "use_five", "main",
-                                               "through_helper", "chilly", "tally", "via_fn")})   # these four by a stand-in's answers
+                                               "through_helper", "chilly", "tally", "via_fn", "depth")})   # these five by a stand-in's answers
         self.assertEqual((judged["drop_pair"], judged["wrap_2"]), ((0, 0), (0, 0)))
         by = {r["name"]: r for r in rows}
-        self.assertEqual((by["depth"]["agree"], by["depth"]["differ"], by["depth"]["no_claim"]), (18, 0, 6))   # its stack runs out: no claim
+        self.assertEqual((by["depth"]["agree"], by["depth"]["stood"]), (24, 6))   # where its stack runs out, a stand-in answers its call to itself
         self.assertEqual((by["down"]["verdict"], by["from_asm"]["verdict"]), ("refused", "refused"))
         for name in ("through_helper", "chilly", "tally", "via_fn"):   # each calls a function with no body here: a stand-in answers
             self.assertEqual((by[name]["differ"], by[name]["stubbed"]), (0, 0), name)

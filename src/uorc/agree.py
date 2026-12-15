@@ -28,7 +28,7 @@ FUEL = 50_000   # rounds of a loop this slow evaluator goes, about 3 s; past the
 KERNEL_ONLY = ("-ffreestanding", "-mno-red-zone", "-pg", "-mfentry", "-mskip-rax-setup", "-nostdlib", "-mrecord-mcount", "-mnop-mcount")
 KERNEL_ONLY_PREFIX = ("-mcmodel=", "-mindirect-branch", "-mfunction-return", "-mretpoline", "-mharden-sls", "-fpatchable-function-entry",
                       "-fsanitize", "-mstack-protector-guard", "-fstack-protector", "-mpreferred-stack-boundary", "-mstack-alignment")
-LIBC = {"printf", "fflush", "fork", "waitpid", "_exit", "main", "setitimer", "msync", "memcpy", "memset", "memmove", "memcmp"}   # the harness and the compiler call these
+LIBC = {"printf", "fflush", "fork", "waitpid", "_exit", "main", "setitimer", "msync", "prctl", "memcpy", "memset", "memmove", "memcmp"}   # the harness and the compiler call these
 COMPILE_FAILED = 125
 TIME, TIME_LIMIT = "time", 50000   # a call that had not returned after this many microseconds of its own processor time
 RECORDS, TIME_EXIT = 500, 98   # the calls one call may record: an endless loop of them would print until the machine's memory is full
@@ -420,6 +420,7 @@ int uorc_waitpid(int, int *, int) __asm__("waitpid");
 void uorc_exit(int) __asm__("_exit");
 int uorc_timer(int, const long *, void *) __asm__("setitimer");
 int uorc_msync(void *, unsigned long, int) __asm__("msync");
+int uorc_prctl(int, unsigned long, unsigned long, unsigned long, unsigned long) __asm__("prctl");
 unsigned long long uorc_stand(const char *, int);
 {lift.MODEL_ASSERT if model is None else model_assert(model)}
 static unsigned char uorc_arena[{SLOTS}][{ARENA}] __attribute__((aligned(16)));
@@ -558,6 +559,7 @@ again:
 {recorded}
 int main(void)
 {{
+	uorc_prctl(4, 0, 0, 0, 0);   /* PR_SET_DUMPABLE off: a call that crashes is expected, and a core dump of each takes most of the time */
 """.encode() + "\n".join(lines).encode() + b"\n\treturn 0;\n}\n"
     storage = "".join(f"__attribute__((weak)) __typeof__({w}) {w};\n" if complete.get(w, True) else
                       f'__asm__(".pushsection .bss\\n.weak {w}\\n.balign 64\\n{w}: .zero {OPAQUE}\\n.popsection");\n'
