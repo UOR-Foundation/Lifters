@@ -31,6 +31,7 @@ KERNEL_ONLY_PREFIX = ("-mcmodel=", "-mindirect-branch", "-mfunction-return", "-m
 LIBC = {"printf", "fflush", "fork", "waitpid", "_exit", "main", "setitimer", "memcpy", "memset", "memmove", "memcmp"}   # the harness and the compiler call these
 COMPILE_FAILED = 125
 TIME, TIME_LIMIT = "time", 50000   # a call that had not returned after this many microseconds of its own processor time
+RECORDS, TIME_EXIT = 500, 98   # the calls one call may record: an endless loop of them would print until the machine's memory is full
 STUB, STUB_EXIT = "stub", 97   # a call that reached a function the harness only stubs; the exit status that says so
 OPAQUE = 4096   # bytes of storage for an extern object whose type the unit never completes
 
@@ -277,6 +278,7 @@ def recorders(unit, functions, emitted, source):
 	__typeof__({name}) *volatile callee = {name};   /* volatile: a callee declared const or pure is still called here, before its record */
 	{keep}callee({actuals});
 	uorc_lost = 0;
+	if (++uorc_recorded > {RECORDS}) uorc_exit({TIME_EXIT});
 	uorc_printf("imp:{name}:real:");
 	{' '.join(shown)}
 	uorc_printf(":");
@@ -316,7 +318,9 @@ def bools(unit, t, limit):
         once = sorted(set(inside(t, 0))) if size else []
     except modelled.Refuse:
         return []
-    return [at + o for at in range(0, limit if once else 0, size) for o in once if at + o < limit]
+    if not once:
+        return []   # none, or an empty struct, which has no size to step by
+    return [at + o for at in range(0, limit, size) for o in once if at + o < limit]
 
 
 def fill(seed):
@@ -393,7 +397,7 @@ int uorc_timer(int, const long *, void *) __asm__("setitimer");
 static unsigned char uorc_arena[{SLOTS}][{ARENA}] __attribute__((aligned(16)));
 static unsigned long long uorc_r;
 static int uorc_slot_reg[{SLOTS}] = {{{", ".join(["-1"] * SLOTS)}}};
-static int uorc_sep, uorc_lost;
+static int uorc_sep, uorc_lost, uorc_recorded;
 static const unsigned char *uorc_lo[6];
 static unsigned long uorc_n[6];
 static int uorc_span(int k, const unsigned char *lo, unsigned long n)
@@ -488,6 +492,7 @@ static int uorc_child(void)
 	}}
 	uorc_waitpid(pid, &status, 0);
 	if (status != 0 && (status & 127) == 0 && ((status >> 8) & 255) == {STUB_EXIT}) {{ uorc_printf("stopped:stub\\n"); uorc_fflush(0); }}
+	else if (status != 0 && (status & 127) == 0 && ((status >> 8) & 255) == {TIME_EXIT}) {{ uorc_printf("stopped:time\\n"); uorc_fflush(0); }}
 	else if (status != 0) {{ uorc_printf("stopped:%d\\n", status & 127); uorc_fflush(0); }}   /* the call ended the process: a trap, as on a division by zero */
 	return 0;
 }}
@@ -537,7 +542,7 @@ int main(void)
         shown = [(int(a, 16), bytes.fromhex(b), bytes.fromhex(c)) for _, a, b, c in (w.split(":") for w in words if w.startswith("g:"))]
         if len(rest) == 1 and rest[0].startswith("stopped:"):
             why = rest[0].split(":")[1]
-            out.append((STUB if why == "stub" else TIME if why == "27" else int(why), []))
+            out.append((STUB if why == "stub" else TIME if why in ("27", "time") else int(why), []))
         elif len(rest) == 3:
             out.append(((int(rest[0]), int(rest[1]), bytes.fromhex(rest[2]), shown), imps))
         else:
