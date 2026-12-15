@@ -283,6 +283,14 @@ place among the calls of its run, so its counts in parts and in one run need not
 For calls, `agree` renames each call site in the emitted functions to a recorder, which prints the
 callee's arguments, the bytes it wrote into the arenas and its result; the model's imports are answered
 from those records, as the other lane's driver answers them.
+The recorders are put into the file's preprocessed text, where a call written by a macro has a place of
+its own. A variadic callee gets one recorder for each list of argument types it is given. An argument that
+is constant text is recorded by its bytes, the closing zero included.
+
+A record keeps no write to a global. Where a model names globals, each recorder looks at them before and
+after its callee. If the callee changed one, the call is made again with a stand-in for every callee, and a
+stand-in writes nothing. The call's line then carries the word `watched`; without it the kernel lane's judge
+makes no claim for a model that names globals and calls others.
 
 On `tests/c/memory.c`: 14 of 14 functions emitted; 325 calls agree, 0 differ, 11 no claim. On `tests/c/calls.c`: 6 of 6 emitted, 144 calls agree, 0 differ (in 8 of them a stand-in answers for `report`, which is only declared); swapped arguments and a stale
 memory after a call are each seen as differ. A function no unit here defines gets a stand-in. It

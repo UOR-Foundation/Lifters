@@ -509,17 +509,19 @@ class KernelUnits(unittest.TestCase):
         self.assertEqual({n: v for n, v in judged.items() if v == (24, 0)},
                          {n: (24, 0) for n in ("bump", "scale", "from_base", "below_zero", "steps",
                                                "counted", "none_given", "five", "use_five", "main",
-                                               "second", "through_helper", "chilly", "tally", "via_fn", "depth")})   # the last five by a stand-in's answers
-        self.assertEqual((judged["drop_pair"], judged["wrap_2"]), ((0, 0), (0, 0)))
+                                               "second", "peek_total", "add_total", "after_peek", "depth",
+                                               "through_helper", "chilly", "tally", "via_fn", "wrap_2", "noted", "after_add")})   # these last by a stand-in's answers
+        self.assertEqual(judged["drop_pair"], (0, 0))
         by = {r["name"]: r for r in rows}
         self.assertEqual((by["depth"]["agree"], by["depth"]["stood"]), (24, 6))   # where its stack runs out, a stand-in answers its call to itself
         self.assertEqual((by["down"]["verdict"], by["from_asm"]["verdict"]), ("refused", "refused"))
-        for name in ("through_helper", "chilly", "tally", "via_fn"):   # each calls a function with no body here: a stand-in answers
+        self.assertEqual((by["after_add"]["stood"], by["after_peek"]["stood"]), (24, 0))   # only a callee that changes a named global is stood in for
+        for name in ("through_helper", "chilly", "tally", "via_fn", "wrap_2", "noted"):   # each calls a function with no body here: a stand-in answers
             self.assertEqual((by[name]["differ"], by[name]["stubbed"]), (0, 0), name)
             self.assertGreater(by[name]["stood"], 0, name)
         causes = {r["name"]: r["cause"] for r in rows}
         self.assertIn("struct", causes["drop_pair"])    # a callee returning a struct: its calls cannot be printed yet
-        self.assertIn("macro", causes["wrap_2"])        # the call is written inside the macro that writes the function
+        self.assertIsNone(causes["wrap_2"])             # the call is written by the macro that writes the function
 
     def test_a_unit_compared_in_parts_is_compared_whole(self):
         import tempfile

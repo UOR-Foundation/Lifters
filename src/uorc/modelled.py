@@ -1102,7 +1102,10 @@ def emit(unit, node, index=0):
     name = f"k_{symbol(node['name'])}_u{index}"
     registers = "".join(f", r{i} : UInt64" for i in range(len(fn.parms)))
     callbacks = "(Map UInt64 (Fn (UInt64) (Fn (UInt64) (Fn (UInt64) (Fn (UInt64) (Fn (UInt64) (Fn (UInt64) UInt64)))))))"
-    BOUNDARIES[name] = sorted(fn.boundaries)
+    most = {}   # one entry a callee: a variadic one called with several counts is matched on the most, the rest being zeros on both sides
+    for callee, count, variadic in fn.boundaries:
+        most[callee] = (callee, max(count, most.get(callee, (0, 0))[1]), variadic)
+    BOUNDARIES[name] = sorted(most.values())
     FRAMED[name] = bool(fn.frame)
     LOOPS[name] = len(fn.loops)
     INDIRECT[name] = fn.indirect

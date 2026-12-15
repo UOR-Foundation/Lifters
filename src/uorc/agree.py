@@ -33,6 +33,7 @@ LIBC = {"printf", "fflush", "fork", "waitpid", "_exit", "main", "setitimer", "ms
 COMPILE_FAILED = 125
 TIME, TIME_LIMIT = "time", 50000   # a call that had not returned after this many microseconds of its own processor time
 RECORDS, TIME_EXIT = 500, 98   # the calls one call may record: an endless loop of them would print until the machine's memory is full
+MOVED_EXIT = 96   # a callee changed a global the model names: the call is made again with stand-ins
 STUB, STUB_EXIT = "stub", 97   # a call that reached a function the harness only stubs; the exit status that says so
 ANSWERS = {"int": 1, "_Bool": 2, "ptr": 3, "void": 3}   # what a stand-in answers, by its result's kind; see uorc_stand
 OPAQUE = 4096   # bytes of storage for an extern object whose type the unit never completes
@@ -77,6 +78,33 @@ def harness_flags(flags, source):
     folder searched for its quoted includes as when clang reads the file itself."""
     kept = [f for f in flags if f not in KERNEL_ONLY and not f.startswith(KERNEL_ONLY_PREFIX)]
     return kept + ["-iquote", str(pathlib.PurePosixPath(source).parent)]
+
+
+def after_preprocessing(flags):
+    """The flags that compile text already preprocessed: no macro is defined and no file included a second time."""
+    out, skip = [], False
+    for f in flags:
+        if skip:
+            skip = False
+        elif f in ("-include", "-imacros", "-D", "-U"):
+            skip = True
+        elif not f.startswith(("-D", "-U", "-include", "-imacros", "-Wp,")):
+            out.append(f)
+    return out
+
+
+def preprocessed(compiler, flags, source, cwd, wanted):
+    """The unit's text after preprocessing, and in it the node of each wanted function. No macro is left in that text,
+    so a call a macro wrote has a place of its own, where the recorder can be put."""
+    import tempfile
+    from . import signatures
+    with tempfile.TemporaryDirectory() as folder:
+        path = str(pathlib.Path(folder) / "unit.c").replace("\\", "/")
+        signatures.run(compiler, list(flags) + ["-w", "-E", str(source).replace("\\", "/"), "-o", path], cwd)
+        nodes = {n["name"]: n for n, _ in signatures.top_level(
+            compiler, after_preprocessing(flags) + ["-w", "-fsyntax-only", "-Xclang", "-ast-dump=json", path], cwd)
+            if n.get("kind") == "FunctionDecl" and n.get("name") in wanted and any(c.get("kind") == "CompoundStmt" for c in n.get("inner", []))}
+        return pathlib.Path(path).read_bytes(), nodes
 
 
 def tools():
@@ -179,10 +207,9 @@ def spelled(p):
     return p["type"]["qualType"].replace("struct __va_list_tag *", "__typeof__(&(*(__builtin_va_list *)0)[0])")
 
 
-def recorder_signature(unit, decl, name):
+def recorder_signature(unit, decl, name, parms):
     """A recorder's declarator, every type written through __typeof__ so a function pointer, an array or a va_list
     reads as one type name, the same in the declaration placed before the caller and in the definition."""
-    parms = [c for c in decl.get("inner", []) if c.get("kind") == "ParmVarDecl"]
     formals = ", ".join(f"__typeof__({spelled(p)}) a{i}" for i, p in enumerate(parms)) or "void"
     return f"__typeof__({returns(unit, decl)['c_type']}) uorc_rec_{name}({formals})"
 
@@ -211,10 +238,42 @@ def stands(unit, name):
     return ANSWERS["_Bool" if t.kind == "int" and t.name == "_Bool" else t.kind] if t.kind in ANSWERS else None
 
 
+def constant_text(a):
+    """The bytes of constant text an argument points at the start of, its NUL included: a string literal's, or those
+    of a constant array of characters. None for any other argument."""
+    import re
+    while a.get("kind") in ("ImplicitCastExpr", "ParenExpr", "CStyleCastExpr") and a.get("inner"):
+        a = a["inner"][-1]
+    if a.get("kind") not in ("StringLiteral", "DeclRefExpr"):
+        return None
+    if a["kind"] == "DeclRefExpr" and a.get("referencedDecl", {}).get("kind") != "VarDecl":
+        return None
+    m = re.fullmatch(r"(const )?char\s*\[(\d+)\]", a.get("type", {}).get("qualType", ""))
+    return int(m.group(2)) if m and (m.group(1) or a["kind"] == "StringLiteral") else None
+
+
+def passed(unit, n, decl):
+    """The parameters a recorder of this call takes: the callee's own, then one for each argument a variadic callee is
+    given beyond them. None when one of those is no integer and no pointer."""
+    own_ = [c for c in decl.get("inner", []) if c.get("kind") == "ParmVarDecl"]
+    if not decl.get("variadic"):
+        return own_
+    more = []
+    for a in n["inner"][1 + len(own_):]:
+        try:
+            t = unit.type(a["type"])
+        except modelled.Refuse:
+            return None
+        if t.kind not in ("int", "ptr"):
+            return None
+        more.append({"kind": "ParmVarDecl", "type": {"qualType": lift.UNSIGNED[t.bits] if t.kind == "int" else "const void *"}})
+    return own_ + more
+
+
 def recorders(unit, functions, emitted, source):
     """The source with each call an emitted function makes renamed to a recorder, and the recorders' C.
     Returns (source, recorders text, names of functions whose calls could not be recorded, with why)."""
-    edits, wanted, cannot = [], {}, {}
+    edits, wanted, cannot, variants = [], {}, {}, {}
     for node in functions:
         if node["name"] not in emitted:
             continue
@@ -230,12 +289,13 @@ def recorders(unit, functions, emitted, source):
             if name in modelled.INLINE:
                 continue   # the model computes it in place: not a boundary, nothing to record
             decl = unit.decls.get(name)
-            why = ("a call written inside a macro" if "spellingLoc" in begin or "offset" not in begin else
+            given = passed(unit, n, decl) if decl else None
+            why = ("a call whose place in the text clang does not say" if "spellingLoc" in begin or "offset" not in begin else
                    "a callee the file does not declare" if decl is None else
-                   "a callee with no prototype or with variadic arguments" if decl.get("variadic") or "(" not in decl["type"]["qualType"]
+                   "a callee with no prototype" if "(" not in decl["type"]["qualType"]
                    or (decl["type"]["qualType"].endswith("()") and not any(c.get("kind") == "ParmVarDecl" for c in decl.get("inner", []))) else
-                   "a callee that takes or returns a value the recorder cannot print (a struct, a union or a float)" if not scalar_call(unit, decl) else
-                   "a function whose start is written inside a macro" if start(node) is None else None)
+                   "a callee that takes or returns a value the recorder cannot print (a struct, a union or a float)" if given is None or not scalar_call(unit, decl) else
+                   "a function whose start clang does not say" if start(node) is None else None)
             if why:
                 cannot[node["name"]] = why
                 continue
@@ -248,14 +308,22 @@ def recorders(unit, functions, emitted, source):
                 if len(refs) == 1 and "*" in a["type"]["qualType"]:
                     obj = next(iter(refs.values()))
                     spans.append(f"uorc_span({k}, (const unsigned char *)&({obj}), sizeof({obj}))")
-            edits.append((begin["offset"], begin["tokLen"], (f"({', '.join(spans + [f'uorc_rec_{name}'])})" if spans else f"uorc_rec_{name}").encode()))
-            wanted[name] = decl
-            edits.append((start(node), 0, f"static {recorder_signature(unit, decl, name)};\n".encode()))
+                elif constant_text(a) and not any(c["kind"] == "CallExpr" for b in n["inner"][1:] for c in modelled.walk(b)):
+                    spans.append(f"uorc_text({k}, {constant_text(a)})")   # not beside another call: that one's recorder would take the length for its own argument
+            key = name   # one recorder a callee; a variadic one has a recorder for each list of types it is given
+            if decl.get("variadic"):
+                shapes = variants.setdefault(name, [])
+                types = [p["type"]["qualType"] for p in given]
+                if types not in shapes:
+                    shapes.append(types)
+                key = f"{name}_{shapes.index(types)}_variadic"
+            edits.append((begin["offset"], begin["tokLen"], (f"({', '.join(spans + [f'uorc_rec_{key}'])})" if spans else f"uorc_rec_{key}").encode()))
+            wanted[key] = (name, decl, given)
+            edits.append((start(node), 0, f"static {recorder_signature(unit, decl, key, given)};\n".encode()))
     for at, length, text in sorted(set(edits), key=lambda e: (-e[0], -e[1])):
         source = source[:at] + text + source[at + length:]
     parts = []
-    for name, decl in sorted(wanted.items()):
-        parms = [c for c in decl.get("inner", []) if c.get("kind") == "ParmVarDecl"]
+    for key, (name, decl, parms) in sorted(wanted.items()):
         result = returns(unit, decl)
         rt = unit.type(result["c_type"])
         formals = ", ".join(f"__typeof__({spelled(p)}) a{i}" for i, p in enumerate(parms)) or "void"
@@ -290,9 +358,10 @@ def recorders(unit, functions, emitted, source):
                          f' else uorc_printf("{sep}%llx", (unsigned long long)(unsigned long)a{i});')
             after.append(f"if (f{i} && n{i}) uorc_ptr_writes({i}, b{i}, p{i}, n{i});")
         shown += [f'uorc_printf("{"" if len(parms) + k == 0 else ","}0");' for k in range(6 - len(parms))]   # a callee with no parameters starts with no comma
-        parts.append(f"""static {recorder_signature(unit, decl, name)}
+        parts.append(f"""static {recorder_signature(unit, decl, key, parms)}
 {{
-	unsigned char was[uorc_used];
+	unsigned char was[uorc_used], held[uorc_watched + 1];
+	uorc_hold(held);
 	for (int i = 0; i < uorc_used; i++) was[i] = uorc_arena[i];
 	{' '.join(before)}
 	uorc_span_clear();
@@ -301,6 +370,10 @@ def recorders(unit, functions, emitted, source):
 	uorc_stood = 0;
 	{make}
 	uorc_lost = 0;
+	if (uorc_moved(held)) {{   /* the record keeps no write to a global: again, with stand-ins, which write none */
+		if (!uorc_alone) uorc_exit({MOVED_EXIT});
+		uorc_lost = 1;
+	}}
 	if (++uorc_recorded > {RECORDS}) uorc_exit({TIME_EXIT});
 	uorc_printf("imp:{name}:%s:", uorc_stood ? "stub" : "real");   /* stub: a stand-in answered, here or further down */
 	uorc_stood |= stood;
@@ -518,6 +591,7 @@ def originals(source: bytes, plans, absent=(), recorded="", named=None, weak=(),
         result = f"uorc_r = (unsigned long long)({lift.UNSIGNED[bits]})({call});" if bits else f"{call}; uorc_r = 0;"
         before = " ".join(f"uorc_gfill((unsigned char *)&{sym}, {size}, {seed * 31 + k}, {int(writable)});"
                           + (f" uorc_low((unsigned char *)&{sym}, (const int[]){{{', '.join(map(str, lows[k]))}}}, {len(lows[k])});" if writable and lows[k] else "") +
+                          f" uorc_watch((const unsigned char *)&{sym}, {size});"
                           f" unsigned char uorc_g{k}[{size}]; for (int i = 0; i < {size}; i++) uorc_g{k}[i] = ((volatile unsigned char *)&{sym})[i];"
                           for k, (_, sym, _, size, writable) in enumerate(globals_))
         after = " ".join(f"uorc_gshow((const unsigned char *)&{sym}, uorc_g{k}, {size});" for k, (_, sym, _, size, _) in enumerate(globals_))
@@ -562,8 +636,32 @@ static void uorc_span_clear(void)
 {{
 	for (int k = 0; k < 6; k++) uorc_lo[k] = 0;
 }}
+static int uorc_text(int k, unsigned long n)   /* the argument is the start of constant text of n bytes */
+{{
+	uorc_lo[k] = (const unsigned char *)1; uorc_n[k] = n;
+	return 0;
+}}
+static const unsigned char *uorc_watch_at[{max([len(g) for g in named] + [1])}];   /* the globals the model names, and their bytes */
+static int uorc_watch_n[{max([len(g) for g in named] + [1])}], uorc_watches, uorc_watched;
+static void uorc_watch(const unsigned char *p, int n)
+{{
+	uorc_watch_at[uorc_watches] = p; uorc_watch_n[uorc_watches++] = n;
+	uorc_watched += n;
+}}
+static void uorc_hold(unsigned char *held)
+{{
+	for (int k = 0; k < uorc_watches; k++)
+		for (int i = 0; i < uorc_watch_n[k]; i++) *held++ = ((const volatile unsigned char *)uorc_watch_at[k])[i];
+}}
+static int uorc_moved(const unsigned char *held)
+{{
+	for (int k = 0; k < uorc_watches; k++)
+		for (int i = 0; i < uorc_watch_n[k]; i++) if (*held++ != ((const volatile unsigned char *)uorc_watch_at[k])[i]) return 1;
+	return 0;
+}}
 static int uorc_span_of(int k, const unsigned char *p, int fallback)
 {{
+	if (uorc_lo[k] == (const unsigned char *)1) return uorc_n[k] > {modelled.STACK_LIMIT} ? 0 : (int)uorc_n[k];
 	if (uorc_lo[k] && p >= uorc_lo[k] && p < uorc_lo[k] + uorc_n[k]) {{
 		unsigned long n = uorc_lo[k] + uorc_n[k] - p;
 		return n > {modelled.STACK_LIMIT} ? 0 : (int)n;
@@ -699,7 +797,7 @@ int main(void)
     storage = "".join(f"__attribute__((weak)) __typeof__({w}) {w};\n" if complete.get(w, True) else
                       f'__asm__(".pushsection .bss\\n.weak {w}\\n.balign 64\\n{w}: .zero {OPAQUE}\\n.popsection");\n'
                       for w in sorted(weak)).encode()   # a type the unit never completes has no C definition: raw storage stands in
-    harness = (b"#define main uorc_original_main\nstatic int uorc_span(int, const unsigned char *, unsigned long);\n"
+    harness = (b"#define main uorc_original_main\nstatic int uorc_span(int, const unsigned char *, unsigned long);\nstatic int uorc_text(int, unsigned long);\n"
                b"#line 1 \"original.c\"\n" + source + b"\n" + storage + driver)
     import shlex
     given = " ".join(shlex.quote(f) for f in (flags if flags is not None else lift.DIALECT))
@@ -757,8 +855,6 @@ def judge(machine, name, registers, base, before, result, after, signal=None, re
     if modelled.INDIRECT.get(name):
         return "no claim"   # a call through a pointer: this checker does not yet give the model the callee's stand-in
     boundaries = modelled.BOUNDARIES.get(name)
-    if shown and boundaries:
-        return "no claim"   # a callee may write a global, which the recording does not keep
     if modelled.GLOBALS.get(name) and not shown:
         return "no claim"   # the original stopped before its globals were shown
     if signal is not None and signal != 4 and modelled.BOUNDARIES.get(name):
@@ -827,8 +923,13 @@ def check(source_path, cwd, vectors=24, change=None, calls=None, compiler=None, 
         for args in samples(node["name"], widths[1:], pointers, vectors, booleans):
             plans.append((node, widths[0], [(spelled(p), a) for p, a in zip(parms, args)]))
             owners.append((row, name))
-    source, recorded, cannot = recorders(unit, functions, {r["name"] for r in rows if r["verdict"] == "emitted"},
-                                         (pathlib.Path(cwd) / source_path).read_bytes())
+    names = {r["name"] for r in rows if r["verdict"] == "emitted"}
+    under = harness_flags(flags, source_path) if flags is not None else list(lift.DIALECT)
+    text, placed = preprocessed(compiler or "clang", under, source_path, cwd, names)
+    source, recorded, cannot = recorders(unit, [placed[n] for n in sorted(names & set(placed))], names, text)
+    cannot.update({n: "a function not found in the preprocessed text" for n in names - set(placed)})
+    if "bool" not in unit.types.typedefs:
+        source = b"#define bool _Bool\n" + source   # as <stdbool.h> has it: a recorder may write the type by that name
     for row in rows:
         if row["name"] in cannot:
             row["cause"] = "calls not recorded: " + cannot[row["name"]]
@@ -858,7 +959,7 @@ def check(source_path, cwd, vectors=24, change=None, calls=None, compiler=None, 
         weak &= unit.referenced
         absent = (absent | unit.referenced) & unit.declared_only
     answers = originals(source, plans, absent, recorded, [[(p, sym, i, n, w) for p, sym, i, n, w in gl] for gl in named], weak,
-                        harness_flags(flags, source_path) if flags is not None else None, cwd,
+                        after_preprocessing(under) if flags is not None else None, cwd,
                         unit.types.model if flags is not None else None, {w: sized(unit, unit.globals[w]) for w in weak}, flat, {n: stands(unit, n) for n in absent})   # a function the file only declares gets a body that traps, so the file links
     if answers is None:
         raise RuntimeError("the compiled original did not finish the planned calls")
@@ -898,7 +999,8 @@ def check(source_path, cwd, vectors=24, change=None, calls=None, compiler=None, 
 def calls_line(registers, spans, base, before, result, after, answer, records=(), shown=()):
     """One call in the form the other lane's driver reads (the header of its Driver.lean):
     `address rdi rsi rdx ret e0 regs window...`, hex without 0x; a window is one pointer argument's memory, before>after: spans gives each one's (start, bytes) in the arena.
-    Then a word per recorded callee (imp:...) and per global the model names, in its parameters' order:
+    Then a word per recorded callee (imp:...), where the model names globals the word watched (each callee left them as they
+    were, or its record is outside), and per global the model names, in its parameters' order:
     g:ADDRESS:BEFORE:AFTER, the global's address in the original and its bytes around the call."""
     regs = (registers + [0] * 6)[:6]
     trap = {8: "trap:fpe", 11: "trap:segv", 4: "trap:ill", STUB: "trap:stub", TIME: "trap:time"}.get(answer, "trap:segv") if after is None else None
@@ -907,4 +1009,4 @@ def calls_line(registers, spans, base, before, result, after, answer, records=()
         was = bytes(before[start:start + size]).hex()
         windows.append(was + ">" + (was if after is None else after[start:start + size].hex()))
     return " ".join(["0"] + [format(r, "x") for r in regs[:3]] + [trap or format(result, "x"), "0", ",".join(format(r, "x") for r in regs)] + windows
-                    + [r.word for r in records] + [f"g:{a:x}:{was.hex()}:{now.hex()}" for a, was, now in shown])
+                    + [r.word for r in records] + (["watched"] if shown else []) + [f"g:{a:x}:{was.hex()}:{now.hex()}" for a, was, now in shown])

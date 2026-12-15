@@ -120,3 +120,38 @@ int depth(int x)
 		return 0;
 	return depth(x - 1) + 1;   /* a recorded call to itself: declared before its own definition */
 }
+
+static const char MODNAME[] = "unit";
+
+int noted(int x, long y)
+{
+	if (x > 5)
+		NOTE("x is %d\n", x);   /* two argument lists of one variadic callee, each written by a macro, with constant text */
+	return NOTE("both %d %ld\n", x, y);
+}
+
+static int total;
+
+static int add_total(int x)
+{
+	total += x;
+	return total;
+}
+
+static int peek_total(int x)
+{
+	return total ^ x;
+}
+
+int after_add(int x)
+{
+	int r = add_total(x);
+
+	return r ^ total;   /* the callee changed a global this function reads: compared with a stand-in's answer instead */
+}
+
+int after_peek(int x)
+{
+	total = x;
+	return peek_total(3) + total;   /* the callee changed none: compared with the callee's own answer */
+}
