@@ -248,6 +248,15 @@ class Agree(unittest.TestCase):
         rows = self.judged(text, change=lambda t: t.replace("(1234567 : UInt64)", "(1234568 : UInt64)"))   # the planted defect
         self.assertGreater(rows["hold"]["differ"], 0)   # a wrong value beside the address is still seen
 
+    def test_an_original_that_never_returns_is_no_claim(self):
+        # i != n steps by 2: for an odd n it goes round for ever, and the calls after it must still be made
+        rows = self.judged("unsigned int until(unsigned int *p, unsigned int n)\n{\n\tunsigned int i = 0;\n\n\twhile (i != (n & 7)) {\n\t\t*(volatile unsigned int *)p = i;\n\t\ti += 2;\n\t}\n\treturn i;\n}\n\n"
+                           "unsigned int after(unsigned int n)\n{\n\treturn n + 1;\n}\n")
+        self.assertEqual(rows["until"]["differ"], 0)
+        self.assertGreater(rows["until"]["agree"], 0)      # an even n returns
+        self.assertGreater(rows["until"]["no_claim"], 0)   # an odd n is stopped
+        self.assertEqual((rows["after"]["agree"], rows["after"]["differ"]), (24, 0))
+
     def test_an_original_that_crashed_is_no_claim(self):
         rows = self.judged("void through(char **b, char c)\n{\n\t**b = c;\n}\n")   # *b is seeded bytes: an address nothing holds
         self.assertEqual((rows["through"]["agree"], rows["through"]["differ"]), (0, 0))
