@@ -794,13 +794,15 @@ def made_address(memory, at):
     return None not in held and modelled.DATA_BASE <= int.from_bytes(bytes(held), "little") < 2 * modelled.STACK_BASE
 
 
-def check(source_path, cwd, vectors=24, change=None, calls=None, compiler=None, flags=None, seen=None, emitted=None):
+def check(source_path, cwd, vectors=24, change=None, calls=None, compiler=None, flags=None, seen=None, emitted=None, part=None):
     """Per function of one C file: emitted or refused, and the calls that agree, differ or make no claim.
     change, when given, rewrites the emitted text first: a planted defect, to show that a differ is seen.
     calls, when given, is a folder that gets SYMBOL.calls per emitted function, for the other lane's compiled driver.
     seen, when given, is a list that gets each call as judged.
     compiler and flags, when given, are a unit's own compile command (a kbuild .o.cmd): the unit is read under them,
-    and the harness is compiled from the same text as a user-space program (see harness_flags)."""
+    and the harness is compiled from the same text as a user-space program (see harness_flags).
+    part, when given, is (k, n): only every nth function of the file from the kth on is called, judged and returned, so a
+    file with many can be compared in n runs. Every model is still read: one may call another."""
     kit = tools()
     if kit is None:
         raise RuntimeError("UORC_MODELLED does not name a folder holding evaluate.py and prelude.lex")
@@ -830,7 +832,8 @@ def check(source_path, cwd, vectors=24, change=None, calls=None, compiler=None, 
     for row in rows:
         if row["name"] in cannot:
             row["cause"] = "calls not recorded: " + cannot[row["name"]]
-    kept = [(plan, owner) for plan, owner in zip(plans, owners) if plan[0]["name"] not in cannot]
+    counted = {id(row) for at, row in enumerate(rows) if part is None or at % part[1] == part[0]}
+    kept = [(plan, owner) for plan, owner in zip(plans, owners) if plan[0]["name"] not in cannot and id(owner[0]) in counted]
     plans, owners = [p for p, _ in kept], [o for _, o in kept]
     named = [modelled.GLOBALS.get(name, []) for _, name in owners]
     flat, laid = [], {}
@@ -889,7 +892,7 @@ def check(source_path, cwd, vectors=24, change=None, calls=None, compiler=None, 
         folder.mkdir(parents=True, exist_ok=True)
         for symbol, mine in lines.items():
             (folder / f"{symbol}.calls").write_bytes(("\n".join(mine) + "\n").encode())
-    return rows
+    return [row for row in rows if id(row) in counted]
 
 
 def calls_line(registers, spans, base, before, result, after, answer, records=(), shown=()):

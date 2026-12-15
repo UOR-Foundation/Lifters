@@ -521,6 +521,33 @@ class KernelUnits(unittest.TestCase):
         self.assertIn("struct", causes["drop_pair"])    # a callee returning a struct: its calls cannot be printed yet
         self.assertIn("macro", causes["wrap_2"])        # the call is written inside the macro that writes the function
 
+    def test_a_unit_compared_in_parts_is_compared_whole(self):
+        import tempfile
+        whole = [r["name"] for r in self.unit("unit")]
+        with tempfile.TemporaryDirectory() as tmp:
+            parts = [self.unit("unit", part=(k, 3), calls=tmp) for k in range(3)]
+            files = {p.stem for p in pathlib.Path(tmp).iterdir()}
+        self.assertEqual([r["name"] for rows in parts for r in rows], [n for k in range(3) for n in whole[k::3]])   # each once
+        rows = {r["name"]: r for part in parts for r in part}
+        self.assertEqual(files, {n for n, r in rows.items() if r["agree"] + r["differ"] + r["no_claim"]})
+        self.assertEqual({r["differ"] for r in rows.values()}, {0})
+        for name in ("bump", "scale", "second", "through_helper"):   # scale calls bump, which another part compares
+            self.assertEqual((name, rows[name]["agree"]), (name, 24))
+
+    def test_a_planted_defect_is_seen_in_the_part_that_holds_it(self):
+        names = [r["name"] for r in self.unit("unit")]
+        seen = [{r["name"]: r["differ"] for r in self.unit("unit", part=(k, 3), change=lambda t: t.replace("(7 : UInt64)", "(8 : UInt64)"))} for k in range(3)]
+        self.assertGreater(seen[names.index("bump") % 3]["bump"], 0)
+        self.assertEqual(sum("bump" in rows for rows in seen), 1)
+
+    def test_a_part_that_is_none_is_refused(self):
+        from uorc import __main__ as command
+        import contextlib
+        import io
+        for part in ("3/3", "1", "a/2", "-1/2", "0/0"):
+            with contextlib.redirect_stderr(io.StringIO()):
+                self.assertEqual((part, command.main(["agree", "--part", part, "tests/c/memory.c"])), (part, 2))
+
     def test_a_planted_defect_in_a_unit_is_seen(self):
         rows = {r["name"]: r for r in self.unit("unit", change=lambda t: t.replace("(7 : UInt64)", "(8 : UInt64)"))}
         self.assertGreater(rows["bump"]["differ"], 0)
