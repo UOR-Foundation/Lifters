@@ -264,6 +264,35 @@ def recorders(unit, functions, emitted, source):
 
 
 
+def bools(unit, t, limit):
+    """The offsets below limit that hold a _Bool, in memory holding values of type t one after another. The harness fills
+    memory with any bytes, and C gives a _Bool byte other than 0 or 1 no meaning: those bytes are kept to their low bit.
+    A type with no layout gives none."""
+    def inside(t, at):
+        if t.kind == "int" and t.name == "_Bool":
+            yield at
+        elif t.kind == "arr" and t.count:
+            of = unit.type(t.to)
+            step = unit.size(of)
+            for i in range(min(t.count, limit // step + 1) if step else 0):
+                yield from inside(of, at + i * step)
+        elif t.kind == "rec" and t.name in unit.layouts:
+            for f in unit.layouts[t.name]["fields"]:   # a member that is a struct is listed with its own members
+                if f["kind"] == "bool" and not f["bit_field"]:
+                    yield at + f["offset_bits"] // 8
+                elif f["kind"] == "array":
+                    try:
+                        yield from inside(unit.type({"qualType": f["c_type"]}), at + f["offset_bits"] // 8)
+                    except modelled.Refuse:
+                        pass
+    try:
+        size = unit.size(t)
+        once = sorted(set(inside(t, 0))) if size else []
+    except modelled.Refuse:
+        return []
+    return [at + o for at in range(0, limit if once else 0, size) for o in once if at + o < limit]
+
+
 def fill(seed):
     """The bytes every arena holds before call number seed: the same rule in C and here."""
     x, out = (seed * 2654435761 + 12345) & 0xFFFFFFFF, []
@@ -286,15 +315,17 @@ def samples(name, widths, pointers, n):
     return out
 
 
-def originals(source: bytes, plans, absent=(), recorded="", named=None, weak=(), flags=None, cwd=None, model=None, complete=None):
+def originals(source: bytes, plans, absent=(), recorded="", named=None, weak=(), flags=None, cwd=None, model=None, complete=None, flat=None):
     """Run every planned call of the compiled original. plans: (function node, result bits, [(c type, value or None)]).
     named: per plan, the globals its model names [(parameter, symbol, internal, size, writable)]: each writable one is
     filled with seeded bytes first, and each is shown after the call as g:ADDRESS:BEFORE:AFTER. weak: globals the file
-    declares and does not define, given storage here so it links."""
+    declares and does not define, given storage here so it links. flat: per plan, the arena offsets that hold a _Bool, and
+    per global its own: each is kept to its low bit once filled."""
     lines = []
     complete = complete or {}
     named = named or [[] for _ in plans]
-    for seed, ((node, bits, args), globals_) in enumerate(zip(plans, named)):
+    flat = flat or [([], [[] for _ in gl]) for gl in named]
+    for seed, ((node, bits, args), globals_, (low, lows)) in enumerate(zip(plans, named, flat)):
         slot, actual, mapping = 0, [], []
         for at, (c_type, value) in enumerate(args):
             if value is None:
@@ -306,10 +337,12 @@ def originals(source: bytes, plans, absent=(), recorded="", named=None, weak=(),
         call = f"uorc_f_{node['name']}({', '.join(actual)})"   # through a volatile pointer: the compiled body runs, nothing is folded
         result = f"uorc_r = (unsigned long long)({lift.UNSIGNED[bits]})({call});" if bits else f"{call}; uorc_r = 0;"
         before = " ".join(f"uorc_gfill((unsigned char *)&{sym}, {size}, {seed * 31 + k}, {int(writable)});"
+                          + (f" uorc_low((unsigned char *)&{sym}, (const int[]){{{', '.join(map(str, lows[k]))}}}, {len(lows[k])});" if writable and lows[k] else "") +
                           f" unsigned char uorc_g{k}[{size}]; for (int i = 0; i < {size}; i++) uorc_g{k}[i] = ((volatile unsigned char *)&{sym})[i];"
                           for k, (_, sym, _, size, writable) in enumerate(globals_))
         after = " ".join(f"uorc_gshow((const unsigned char *)&{sym}, uorc_g{k}, {size});" for k, (_, sym, _, size, _) in enumerate(globals_))
-        lines.append(f"\tif (uorc_child()) {{ uorc_fill({seed}); {before} {' '.join(mapping)} {result} {after} uorc_show(); }}")
+        kept = f"uorc_low(uorc_arena[0], (const int[]){{{', '.join(map(str, low))}}}, {len(low)}); " if low else ""
+        lines.append(f"\tif (uorc_child()) {{ uorc_fill({seed}); {kept}{before} {' '.join(mapping)} {result} {after} uorc_show(); }}")
     # a function the unit names and no unit here defines: reaching it says so and ends the call, which then tests nothing
     stubs = "".join(f'static const char uorc_sn_{k}[] __attribute__((used)) = "{n}";\n'
                     f'__asm__(".weak {n}\\n{n}: lea uorc_sn_{k}(%rip), %rdi\\n jmp uorc_stub_hit");\n'
@@ -375,6 +408,10 @@ static void uorc_gfill(unsigned char *p, int n, unsigned seed, int writable)
 	unsigned x = seed * 2654435761u + 777u;
 	if (!writable) return;
 	for (int i = 0; i < n; i++) {{ x = x * 1103515245u + 12345u; ((volatile unsigned char *)p)[i] = (x >> 16) & 255; }}
+}}
+static void uorc_low(unsigned char *p, const int *at, int n)
+{{
+	for (int i = 0; i < n; i++) ((volatile unsigned char *)p)[at[i]] &= 1;
 }}
 static void uorc_gshow(const unsigned char *p, const unsigned char *was, int n)
 {{
@@ -538,6 +575,12 @@ def check(source_path, cwd, vectors=24, change=None, calls=None, compiler=None, 
     kept = [(plan, owner) for plan, owner in zip(plans, owners) if plan[0]["name"] not in cannot]
     plans, owners = [p for p, _ in kept], [o for _, o in kept]
     named = [modelled.GLOBALS.get(name, []) for _, name in owners]
+    flat = []
+    for (node, _, args), gl in zip(plans, named):
+        parms = [p for p in node.get("inner", []) if p.get("kind") == "ParmVarDecl"]
+        pointed = [unit.type(p["type"]).to for p, (_, value) in zip(parms, args) if value is None]
+        flat.append(([ARENA * slot + o for slot, to in enumerate(pointed) if to for o in bools(unit, unit.type(to), ARENA)],
+                     [bools(unit, unit.type(unit.globals[sym]["type"]), size) if sym in unit.globals else [] for _, sym, _, size, _ in gl]))
     weak = {g["name"] for g in unit.globals.values() if g.get("storageClass") == "extern" and not g.get("init")}
     absent = unit.absent
     if flags is not None:   # a unit's headers declare far more than it uses: stub and give storage only to what a body names
@@ -545,7 +588,7 @@ def check(source_path, cwd, vectors=24, change=None, calls=None, compiler=None, 
         absent = (absent | unit.referenced) & unit.declared_only
     answers = originals(source, plans, absent, recorded, [[(p, sym, i, n, w) for p, sym, i, n, w in gl] for gl in named], weak,
                         harness_flags(flags, source_path) if flags is not None else None, cwd,
-                        unit.types.model if flags is not None else None, {w: sized(unit, unit.globals[w]) for w in weak})   # a function the file only declares gets a body that traps, so the file links
+                        unit.types.model if flags is not None else None, {w: sized(unit, unit.globals[w]) for w in weak}, flat)   # a function the file only declares gets a body that traps, so the file links
     if answers is None:
         raise RuntimeError("the compiled original did not finish the planned calls")
     machine = evaluate.Machine(evaluate.read_definitions(prelude_text(prelude) + "\n" + "\n".join(texts)))
@@ -560,6 +603,8 @@ def check(source_path, cwd, vectors=24, change=None, calls=None, compiler=None, 
             registers.append(base + ARENA * slot if value is None else value)
             slot += value is None
         before = fill(seed)
+        for at in flat[seed][0]:
+            before[at] &= 1
         signal = None if isinstance(answer, tuple) else answer
         verdict = judge(machine, name, registers, base, before, result, after, signal, records, shown)
         row[verdict.replace(" ", "_")] += 1
