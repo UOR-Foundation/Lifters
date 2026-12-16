@@ -212,6 +212,15 @@ class Agree(unittest.TestCase):
         self.assertEqual({c["before"][i] for c in calls if c["function"] == "member" for i in (4, 7, 16)}, {0, 1})   # both are tried
         self.assertGreater(max(c["before"][0] for c in calls if c["function"] == "member"), 1)   # and no other byte is narrowed
 
+    def test_a_callee_that_writes_over_the_harness_is_not_believed(self):
+        # among the samples of n are 2^64 - 1 and 2^64 - 2: memcpy may return from them, having written far past the arena
+        rows = self.judged("void *memcpy(void *to, const void *from, unsigned long n);\n"
+                           "struct part { unsigned long count; unsigned char bytes[64]; };\n\n"
+                           "void append(struct part *p, const unsigned char *from, unsigned long n)\n{\n"
+                           "\tmemcpy(&p->bytes[p->count % 64], from, n);\n\tp->count += n;\n}\n")
+        self.assertEqual((rows["append"]["verdict"], rows["append"]["differ"]), ("emitted", 0))
+        self.assertGreater(rows["append"]["agree"], 0)
+
     def test_frames_agree_and_a_read_before_a_write_is_no_claim(self):
         rows = {r["name"]: r for r in agree.check("tests/c/frame.c", str(ROOT))}
         self.assertEqual(sum(r["differ"] for r in rows.values()), 0)

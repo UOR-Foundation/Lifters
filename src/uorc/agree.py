@@ -392,10 +392,13 @@ def recorders(unit, functions, emitted, source, never=(), checks=()):
 	{' '.join(before)}
 	uorc_span_clear();
 	{"" if name in never else f"__typeof__({name}) *volatile callee = {name};"}   /* volatile: a callee declared const or pure is still called here, before its record */
-	int stood = uorc_stood;
+	int stood = uorc_stood, used = uorc_used, end = uorc_slot_end[0];
 	uorc_stood = 0;
 	{make}
 	uorc_lost = 0;
+	/* a callee that wrote far past the arena (memcpy of 2^64 - 2 bytes returns) wrote over the harness too, and nothing it
+	   would record from here can be trusted: again, with stand-ins, which write nothing */
+	if (uorc_used != used || uorc_slot_end[0] != end || (uorc_stood & ~1)) uorc_exit({MOVED_EXIT});
 	if (uorc_moved(held)) {{   /* the record keeps no write to a global: again, with stand-ins, which write none */
 		if (!uorc_alone) uorc_exit({MOVED_EXIT});
 		uorc_lost = 1;
