@@ -590,6 +590,9 @@ def used_bytes(windows):
     return sum(windows[-1]) if windows else ARENA
 
 
+UNFINISHED = []   # why the last compiled original that did not finish its calls stopped, for the error that says so
+
+
 def originals(source: bytes, plans, absent=(), recorded="", named=None, weak=(), flags=None, cwd=None, model=None, complete=None, flat=None, stand=None):
     """Run every planned call of the compiled original. plans: (function node, result bits, [(c type, value or None)]).
     named: per plan, the globals its model names [(parameter, symbol, internal, size, writable)]: each writable one is
@@ -867,8 +870,10 @@ int main(void)
         elif len(rest) == 3:
             out.append(((int(rest[0]), int(rest[1]), bytes.fromhex(rest[2]), shown), imps))
         else:
+            UNFINISHED.append(f"a line of {len(rest)} words where 3 are read, after {len(out)} of {len(plans)} calls: {ln[:160]!r}")
             return None
     if r.returncode != 0 or len(out) != len(plans):
+        UNFINISHED.append(f"exit {r.returncode}, {len(out)} of {len(plans)} calls read; it said: {r.stderr.decode(errors='replace').strip()[-300:]!r}")
         return None
     return out
 
@@ -1001,7 +1006,7 @@ def check(source_path, cwd, vectors=24, change=None, calls=None, compiler=None, 
         source, recorded, _ = recording(assembly)
         answers = run(source, recorded)
     if answers is None:
-        raise RuntimeError("the compiled original did not finish the planned calls")
+        raise RuntimeError("the compiled original did not finish the planned calls" + (": " + UNFINISHED[-1] if UNFINISHED else ""))
     machine = evaluate.Machine(evaluate.read_definitions(prelude_text(prelude) + "\n" + "\n".join(texts)))
     import sys
     sys.setrecursionlimit(max(sys.getrecursionlimit(), 200000))
