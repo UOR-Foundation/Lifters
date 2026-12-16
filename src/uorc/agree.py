@@ -259,17 +259,17 @@ def stands(unit, name):
 
 
 def constant_text(a):
-    """The bytes of constant text an argument points at the start of, its NUL included: a string literal's, or those
-    of a constant array of characters. None for any other argument."""
+    """The bytes of constant text an argument points at the start of, its NUL included: a string literal's, those
+    of a constant array of characters, or the function's own name (__func__). None for any other argument."""
     import re
     while a.get("kind") in ("ImplicitCastExpr", "ParenExpr", "CStyleCastExpr") and a.get("inner"):
         a = a["inner"][-1]
-    if a.get("kind") not in ("StringLiteral", "DeclRefExpr"):
+    if a.get("kind") not in ("StringLiteral", "DeclRefExpr", "PredefinedExpr"):
         return None
     if a["kind"] == "DeclRefExpr" and a.get("referencedDecl", {}).get("kind") != "VarDecl":
         return None
     m = re.fullmatch(r"(const )?char\s*\[(\d+)\]", a.get("type", {}).get("qualType", ""))
-    return int(m.group(2)) if m and (m.group(1) or a["kind"] == "StringLiteral") else None
+    return int(m.group(2)) if m and (m.group(1) or a["kind"] != "DeclRefExpr") else None
 
 
 def passed(unit, n, decl):
@@ -325,7 +325,7 @@ def recorders(unit, functions, emitted, source, never=(), checks=()):
                 cannot[node["name"]] = why
                 continue
             local = {n2["id"]: n2 for n2 in modelled.walk(node) if n2["kind"] in ("VarDecl", "ParmVarDecl")
-                     and n2.get("storageClass") not in ("static", "extern")}
+                     and n2.get("storageClass") not in ("static", "extern", "register")}   # a register local has no address to span from
             spans = []
             for k, a in enumerate(n["inner"][1:]):   # the local object each pointer argument is taken from: the span runs to its end
                 refs = {r["referencedDecl"]["id"]: r["referencedDecl"]["name"] for r in modelled.walk(a)

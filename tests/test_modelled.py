@@ -221,6 +221,24 @@ class Agree(unittest.TestCase):
         self.assertEqual((rows["append"]["verdict"], rows["append"]["differ"]), ("emitted", 0))
         self.assertGreater(rows["append"]["agree"], 0)
 
+    def test_the_functions_own_name_as_an_argument_is_recorded(self):
+        rows = self.judged("__attribute__((noinline)) static int trace(int line, const char *name)\n{\n\treturn line + name[0];\n}\n\n"
+                           "int traced(int x)\n{\n\treturn trace(x, __func__);\n}\n")
+        self.assertEqual((rows["traced"]["differ"], rows["traced"]["agree"]), (0, 24))
+
+    def test_a_register_local_passed_to_a_callee(self):
+        rows = self.judged("__attribute__((noinline)) static int first(const int *p)\n{\n\treturn p[0];\n}\n\n"
+                           "int through(const int *p)\n{\n\tregister const int *q = p;\n\n\treturn first(q);\n}\n")
+        self.assertEqual((rows["through"]["differ"], rows["through"]["agree"]), (0, 24))
+
+    def test_two_local_structs_of_one_name_are_refused_not_guessed(self):
+        text = ("__attribute__((noinline)) static int use(int *p)\n{\n\treturn p[0];\n}\n\n"
+                "int wide(int x)\n{\n\tstruct rec { int a; long b[3]; } r = { .a = x };\n\n\treturn use(&r.a) + sizeof(r);\n}\n\n"
+                "int narrow(int x)\n{\n\tstruct rec { int a; } r = { .a = x };\n\n\treturn use(&r.a);\n}\n")
+        rows = self.judged(text)
+        for name in ("wide", "narrow"):
+            self.assertNotEqual(rows[name]["verdict"], "emitted", name)
+
     def test_a_callees_own_calls_are_not_recorded(self):
         # log is given a pointer whose length nothing states, which no record can hold; only middle calls it, and outer asks middle alone
         rows = self.judged("__attribute__((noinline)) static int log(const char *s)\n{\n\treturn *s != 0;\n}\n\n"
