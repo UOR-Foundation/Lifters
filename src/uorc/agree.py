@@ -809,12 +809,12 @@ again:
 	uorc_waitpid(pid, &status, 0);
 	if (status != 0 && (status & 127) != 4 && !uorc_alone) {{   /* it may have died in a callee: once more, a stand-in answering for each */
 		uorc_alone = 1;
-		uorc_printf("again: ");
+		uorc_printf("!again! ");
 		goto again;
 	}}
-	if (status != 0 && (status & 127) == 0 && ((status >> 8) & 255) == {STUB_EXIT}) {{ uorc_printf("stopped:stub\\n"); uorc_fflush(0); }}
-	else if (status != 0 && (status & 127) == 0 && ((status >> 8) & 255) == {TIME_EXIT}) {{ uorc_printf("stopped:time\\n"); uorc_fflush(0); }}
-	else if (status != 0) {{ uorc_printf("stopped:%d\\n", status & 127); uorc_fflush(0); }}   /* the call ended the process: a trap, as on a division by zero */
+	if (status != 0 && (status & 127) == 0 && ((status >> 8) & 255) == {STUB_EXIT}) {{ uorc_printf("!stopped!stub\\n"); uorc_fflush(0); }}
+	else if (status != 0 && (status & 127) == 0 && ((status >> 8) & 255) == {TIME_EXIT}) {{ uorc_printf("!stopped!time\\n"); uorc_fflush(0); }}
+	else if (status != 0) {{ uorc_printf("!stopped!%d\\n", status & 127); uorc_fflush(0); }}   /* the call ended the process: a trap, as on a division by zero */
 	return 0;
 }}
 {recorded}
@@ -858,10 +858,11 @@ int main(void)
         raise modelled.Refuse("harness", "does not compile: " + (errors or text.strip().splitlines()[-1:] or ["clang refused it and said nothing"])[0][:200])
     out = []
     for ln in r.stdout.decode().splitlines():
-        ln = ln.rpartition("again:")[2]   # the call was made again with stand-ins: what the first one recorded is dropped
+        # the two marks hold a "!", which no C name and no number does: a callee named scale_again is recorded as "scale_again:"
+        ln = ln.rpartition("!again!")[2]   # the call was made again with stand-ins: what the first one recorded is dropped
         words = ln.split()
-        if ln.rpartition("stopped:")[1]:   # the call ended the process: what it recorded before is lost with it, though a
-            words = ["stopped:" + ln.rpartition("stopped:")[2]]   # part may be here, where the records had filled the output's buffer
+        if "!stopped!" in ln:   # the call ended the process: what it recorded before is lost with it, though a
+            words = ["stopped:" + ln.rpartition("!stopped!")[2]]   # part may be here, where the records had filled the output's buffer
         imps, rest = [Imp(w) for w in words if w.startswith("imp:")], [w for w in words if not w.startswith(("imp:", "g:", "stub:"))]
         shown = [(int(a, 16), bytes.fromhex(b), bytes.fromhex(c)) for _, a, b, c in (w.split(":") for w in words if w.startswith("g:"))]
         if len(rest) == 1 and rest[0].startswith("stopped:"):
