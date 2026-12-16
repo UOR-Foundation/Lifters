@@ -33,6 +33,7 @@ LIBC = {"printf", "fflush", "fork", "waitpid", "_exit", "main", "setitimer", "ms
 COMPILE_FAILED = 125
 TIME, TIME_LIMIT = "time", 50000   # a call that had not returned after this many microseconds of its own processor time
 RECORDS, TIME_EXIT = 500, 98   # the calls one call may record: an endless loop of them would print until the machine's memory is full
+OBJECT_LIMIT = 65536   # the most bytes of one object behind a pointer that a recorder copies
 MOVED_EXIT = 96   # a callee changed a global the model names: the call is made again with stand-ins
 STUB, STUB_EXIT = "stub", 97   # a call that reached a function the harness only stubs; the exit status that says so
 ANSWERS = {"int": 1, "_Bool": 2, "ptr": 3, "void": 3}   # what a stand-in answers, by its result's kind; see uorc_stand
@@ -375,10 +376,12 @@ def recorders(unit, functions, emitted, source, never=(), checks=()):
                 size = None
             if size and t.to.split()[-1] in ("void", "char"):
                 size = None   # a byte pointer may reach any length: one object of its type claims nothing
+            if size and size > OBJECT_LIMIT:
+                size = None   # no room to keep a copy of it
             # the span: to the end of the local object the caller took the pointer from, when the call site said which;
             # else one object of the pointed-at type; else none, and the record is outside
             before.append(f"const unsigned char *p{i} = (const unsigned char *)a{i}; int f{i} = a{i} && !uorc_in_arena(p{i}) && !uorc_nowhere(p{i});"
-                          f" int n{i} = uorc_span_of({i}, p{i}, {size or 0}); unsigned char b{i}[{modelled.STACK_LIMIT}];"
+                          f" int n{i} = uorc_span_of({i}, p{i}, {size or 0}); unsigned char b{i}[{max(modelled.STACK_LIMIT, size or 0)}];"
                           f" if (f{i}) for (int k = 0; k < n{i}; k++) b{i}[k] = ((const volatile unsigned char *)p{i})[k];")   # volatile: an object never written is still read as it lies
             shown.append(f'if (f{i}) {{ if (!n{i}) {{ uorc_lost = 1; uorc_printf("{sep}*"); }} else {{ uorc_printf("{sep}*"); for (int k = 0; k < n{i}; k++) uorc_printf("%02x", b{i}[k]); }} }}'
                          f' else uorc_printf("{sep}%llx", (unsigned long long)(unsigned long)a{i});')
@@ -386,15 +389,22 @@ def recorders(unit, functions, emitted, source, never=(), checks=()):
         shown += [f'uorc_printf("{"" if len(parms) + k == 0 else ","}0");' for k in range(6 - len(parms))]   # a callee with no parameters starts with no comma
         parts.append(f"""static {recorder_signature(unit, decl, key, parms)}
 {{
+	{"" if name in never else f"__typeof__({name}) *volatile callee = {name};"}   /* volatile: a callee declared const or pure is still called here, before its record */
+	if (uorc_depth) {{   /* a call made inside a recorded callee: the model asks the callee alone, whose record holds all this one does */
+		uorc_span_clear();
+		{make}
+		return{'' if rt.kind == 'void' else ' r'};
+	}}
 	unsigned char was[uorc_used], held[uorc_watched + 1];
 	uorc_hold(held);
 	for (int i = 0; i < uorc_used; i++) was[i] = uorc_arena[i];
 	{' '.join(before)}
 	uorc_span_clear();
-	{"" if name in never else f"__typeof__({name}) *volatile callee = {name};"}   /* volatile: a callee declared const or pure is still called here, before its record */
 	int stood = uorc_stood, used = uorc_used, end = uorc_slot_end[0];
 	uorc_stood = 0;
+	uorc_depth = 1;
 	{make}
+	uorc_depth = 0;
 	uorc_lost = 0;
 	/* a callee that wrote far past the arena (memcpy of 2^64 - 2 bytes returns) wrote over the harness too, and nothing it
 	   would record from here can be trusted: again, with stand-ins, which write nothing */
@@ -655,7 +665,7 @@ static unsigned char uorc_arena[{SLOTS * WINDOW}] __attribute__((aligned(64)));
 static int uorc_used = {ARENA};   /* the bytes of it this call has */
 static unsigned long long uorc_r;
 static int uorc_slot_reg[{SLOTS}] = {{{", ".join(["-1"] * SLOTS)}}}, uorc_slot_end[{SLOTS}];
-static int uorc_sep, uorc_lost, uorc_recorded, uorc_stood, uorc_alone;   /* alone: a stand-in answers for every callee that is recorded */
+static int uorc_depth, uorc_sep, uorc_lost, uorc_recorded, uorc_stood, uorc_alone;   /* alone: a stand-in answers for every callee that is recorded */
 static unsigned uorc_seed;
 static const unsigned char *uorc_lo[6];
 static unsigned long uorc_n[6];

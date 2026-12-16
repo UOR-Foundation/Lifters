@@ -221,6 +221,20 @@ class Agree(unittest.TestCase):
         self.assertEqual((rows["append"]["verdict"], rows["append"]["differ"]), ("emitted", 0))
         self.assertGreater(rows["append"]["agree"], 0)
 
+    def test_a_callees_own_calls_are_not_recorded(self):
+        # log is given a pointer whose length nothing states, which no record can hold; only middle calls it, and outer asks middle alone
+        rows = self.judged("__attribute__((noinline)) static int log(const char *s)\n{\n\treturn *s != 0;\n}\n\n"
+                           "__attribute__((noinline)) static int middle(int x)\n{\n\tchar *s = (char *)&x;\n\n\treturn log(s) + x;\n}\n\n"
+                           "int outer(int x)\n{\n\treturn middle(x) * 2;\n}\n")
+        self.assertEqual((rows["outer"]["differ"], rows["outer"]["agree"]), (0, 24))
+
+    def test_a_callee_given_a_struct_over_4096_bytes_is_recorded_whole(self):
+        rows = self.judged("struct big { int n[1500]; };\nstatic struct big held;\n\n"
+                           "__attribute__((noinline)) static struct big *where(void)\n{\n\treturn &held;\n}\n\n"
+                           "__attribute__((noinline)) static void put(struct big *b, int at, int x)\n{\n\tb->n[at & 1023] += x;\n}\n\n"
+                           "void put_held(int at, int x)\n{\n\tput(where(), at, x);\n}\n")
+        self.assertEqual((rows["put_held"]["verdict"], rows["put_held"]["differ"]), ("emitted", 0))
+
     def test_frames_agree_and_a_read_before_a_write_is_no_claim(self):
         rows = {r["name"]: r for r in agree.check("tests/c/frame.c", str(ROOT))}
         self.assertEqual(sum(r["differ"] for r in rows.values()), 0)
