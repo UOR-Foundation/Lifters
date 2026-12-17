@@ -56,9 +56,7 @@ fn assertion_project(root: &Path, name: &str) -> BTreeMap<String, Vec<u8>> {
     static SELF_PROJECTION: std::sync::OnceLock<BTreeMap<String, Vec<u8>>> =
         std::sync::OnceLock::new();
     if root == self::root() && name == "uorust" {
-        SELF_PROJECTION
-            .get_or_init(|| project(root, name))
-            .clone()
+        SELF_PROJECTION.get_or_init(|| project(root, name)).clone()
     } else {
         project(root, name)
     }
