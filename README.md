@@ -305,6 +305,17 @@ stand-in answering for every recorded callee: a callee that only a kernel can ru
 its caller. A caller that crashes by itself stays no claim. A pointer read from the sample memory, or
 from a global the model names, leads nowhere; one that is passed on is recorded by its value, and so is one
 into such a global, whose address the model is given.
+A call in which the original crashes is never compared. It is counted (`crashed`), and its line says where the
+crash was: `fault:null`, `fault:wild` (random bytes taken for a pointer), `fault:denied` or `fault:unmapped`, with
+the address. A unit whose own command lacks `-fno-delete-null-pointer-checks`, as a program that helps build
+the kernel does, is compiled here with it, and the output says so: without it the compiler may drop a write
+through a null pointer, which C leaves undefined, and the original returns where the model carries the write out.
+
+In one call of four most sample bytes are zero, and there every pointer in a global a model names is null: a
+list that is empty. A pointer argument the function moves back from (`argv--`) has 64 bytes of memory in
+front, given in the call's line as `pre:ADDRESS:BEFORE:AFTER`. Constant text a caller chose among is recorded by
+its bytes where the callee takes constant characters.
+
 On `tests/c/frame.c`: 13 of 13 emitted, 273 calls agree, 0 differ, 39 no claim (reads before a write,
 and an out-array the caller never wrote). A pointer a callee is given into the caller's frame is
 recorded as the bytes behind it (`*HEX`), and what the callee leaves there as `aK+off=hex`; the
