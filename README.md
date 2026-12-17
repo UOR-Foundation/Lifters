@@ -49,6 +49,7 @@
 - [Documentation and repository map](#documentation-and-repository-map)
 - [Contributing and governance](#contributing-and-governance)
 - [License](#license)
+- [Repositories folded in](#repositories-folded-in)
 
 ## Why UORust
 
@@ -383,3 +384,12 @@ For security-sensitive discoveries, avoid posting exploit details or secrets in 
 ## License
 
 Dual licensed under [MIT](LICENSE-MIT) **or** [Apache-2.0](LICENSE-APACHE), at your option.
+
+## Repositories folded in
+
+These repositories now live in folders here, with their history, as part of the organization consolidation in
+[UOR-Foundation/RHA-temp#3](https://github.com/UOR-Foundation/RHA-temp/issues/3).
+
+| Folder | Came from | Source commit | Notes |
+| --- | --- | --- | --- |
+| [`lifters/uothree/`](lifters/uothree/) | [UOR-Foundation/UOThree](https://github.com/UOR-Foundation/UOThree) | `40f904f0f924` | The UOThree lifter. Its main check runs here as `lifter-uothree.yml`. |
