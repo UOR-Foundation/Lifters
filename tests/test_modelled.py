@@ -366,7 +366,7 @@ class Agree(unittest.TestCase):
                "int past(int n)\n{\n\tint a = bug(n);\n\n\treturn a < 0 ? n : a + 12345;\n}\n")
 
     def test_what_a_call_passes_on_is_compared(self):
-        rows = self.counted(self.REACHED)
+        rows = self.judged(self.REACHED)   # bug is inline assembly: only its caller has a model
         self.assertEqual({name: rows[name]["agree"] for name in ("beside", "release", "placed", "pass", "past")},
                          {"beside": 24, "release": 24, "placed": 24, "pass": 24, "past": 24})
         self.assertGreater(rows["can"]["agree"], 12)   # a null pointer on the way ends the other calls

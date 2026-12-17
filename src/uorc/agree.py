@@ -578,7 +578,7 @@ def fill(seed, size=ARENA * SLOTS):
     x, out = (seed * 2654435761 + 12345) & 0xFFFFFFFF, []
     for _ in range(size):
         x = (x * 1103515245 + 12345) & 0xFFFFFFFF
-        out.append(0 if seed % 4 == 3 and x >> 24 & 7 else (x >> 16) & 0xFF)
+        out.append(0 if seed % 4 == 3 and x >> 29 else (x >> 16) & 0xFF)
     return out
 
 
@@ -771,7 +771,7 @@ static void uorc_gfill(unsigned char *p, int n, unsigned seed, int writable)
 {{
 	unsigned x = seed * 2654435761u + 777u;
 	if (!writable) return;
-	for (int i = 0; i < n; i++) {{ x = x * 1103515245u + 12345u; ((volatile unsigned char *)p)[i] = uorc_seed % 4 == 3 && x >> 24 & 7 ? 0 : (x >> 16) & 255; }}
+	for (int i = 0; i < n; i++) {{ x = x * 1103515245u + 12345u; ((volatile unsigned char *)p)[i] = uorc_seed % 4 == 3 && x >> 29 ? 0 : (x >> 16) & 255; }}
 }}
 static void uorc_low(unsigned char *p, const int *at, int n)
 {{
@@ -799,7 +799,7 @@ static void uorc_fill(unsigned seed, int used)
 	unsigned x = seed * 2654435761u + 12345u;
 	uorc_seed = seed;
 	uorc_used = used;
-	for (int i = 0; i < used; i++) {{ x = x * 1103515245u + 12345u; uorc_arena[i] = seed % 4 == 3 && x >> 24 & 7 ? 0 : (x >> 16) & 255; }}
+	for (int i = 0; i < used; i++) {{ x = x * 1103515245u + 12345u; uorc_arena[i] = seed % 4 == 3 && x >> 29 ? 0 : (x >> 16) & 255; }}
 }}
 static void uorc_show(void)
 {{
