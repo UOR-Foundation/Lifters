@@ -1,0 +1,21 @@
+{
+  "name": "uorj",
+  "version": "0.1.0",
+  "description": "Lift JavaScript into a source-linked Prism model: route, admit or refuse.",
+  "type": "module",
+  "private": true,
+  "license": "MIT OR Apache-2.0",
+  "engines": {
+    "node": ">=22"
+  },
+  "bin": {
+    "uorj": "./src/uorj/cli.mjs"
+  },
+  "scripts": {
+    "model": "node src/uorj/cli.mjs model",
+    "test": "node --test \"tests/*.test.mjs\""
+  },
+  "dependencies": {
+    "typescript": "5.9.3"
+  }
+}
