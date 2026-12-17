@@ -261,7 +261,7 @@ class Agree(unittest.TestCase):
         self.assertGreater(rows["half_set"]["no_claim"], 0)    # a[1] read before it is set
         self.assertEqual(rows["twice"]["agree"], 24)          # a callee given the frame's address: matched by the bytes behind it
         self.assertEqual(rows["byte_buffer"]["agree"], 24)    # a byte pointer into a local array: spanned to the array's end
-        self.assertEqual(rows["sum_filled"]["no_claim"], 24)  # an out-array never written by the caller: nothing to match by
+        self.assertGreater(rows["sum_filled"]["agree"], 12)   # an out-array never written by the caller: both left it unset
 
     def judged(self, text, **kw):
         import tempfile
@@ -287,6 +287,37 @@ class Agree(unittest.TestCase):
             self.assertGreater(rows[name]["no_claim"], 0, name)
         rows = self.judged(text, change=lambda t: t.replace("(1234567 : UInt64)", "(1234568 : UInt64)"))   # the planted defect
         self.assertGreater(rows["hold"]["differ"], 0)   # a wrong value beside the address is still seen
+
+    PLACES = ("int ask(int n, int *out);\nint find(int n, int **out);\n"
+              "int asked(int n)\n{\n\tint got;\n\n\task(n, &got);\n\treturn got + 1234567;\n}\n"
+              "int found(int n)\n{\n\tint *got;\n\n\tfind(n, &got);\n\treturn got ? n : 5;\n}\n")
+
+    def test_a_place_the_caller_never_set_is_filled_by_the_stand_in(self):
+        rows = self.counted(self.PLACES)
+        self.assertGreater(rows["asked"]["agree"], 12)
+        self.assertEqual(rows["found"]["agree"], 24)
+        rows = self.judged(self.PLACES, change=lambda t: t.replace("(1234567 : UInt64)", "(1234568 : UInt64)"))   # the planted defect
+        self.assertGreater(rows["asked"]["differ"], 12)
+
+    def test_a_byte_only_one_side_set_is_no_claim(self):
+        asked = agree.Imp("imp:f:stub:*____05,0,0,0,0,0:a0+0=0708:9")
+        self.assertEqual(asked.args[0], [None, None, 5])
+
+        def answer(memory):
+            call = agree.imports_for([asked], [0] * 6, [("f", 1, None)])[modelled.import_id("f")](memory)
+            for a in (100, 0, 0, 0, 0, 0):
+                call = call(a)
+            return call
+        self.assertEqual(answer({102: 5}), ("Option.some", ("Ran.returned", {100: 7, 101: 8, 102: 5}, 9)))
+        self.assertEqual(answer({100: 0, 102: 5}), ("Option.none",))   # the model set what the original did not
+        self.assertEqual(answer({}), ("Option.none",))                 # the original set what the model did not
+        self.assertEqual(answer({102: 6}), ("Option.some", ("Ran.trapped",)))
+
+    def test_returned_text_is_compared_by_its_bytes(self):
+        text = "const char *parity(int n)\n{\n\treturn n & 1 ? \"odd\" : \"even\";\n}\n"
+        self.assertEqual(self.counted(text)["parity"]["agree"], 24)
+        rows = self.judged(text, change=lambda t: t.replace("(6579311 : UInt64)", "(6579310 : UInt64)"))   # "odd" misspelled
+        self.assertGreater(rows["parity"]["differ"], 0)
 
     def counted(self, text):
         """Each function's calls add up: the harness compiled, ran, and every call was read."""
@@ -808,7 +839,7 @@ class Globals(unittest.TestCase):
         self.assertEqual(sum(r["differ"] for r in rows.values()), 0)
         for name in ("next_count", "note", "lookup", "first_char", "local_string", "add_counter"):
             self.assertEqual(rows[name]["agree"], 24, name)
-        self.assertEqual(rows["name_of"]["no_claim"], 24)   # an address the model made up: the original's is elsewhere
+        self.assertEqual(rows["name_of"]["agree"], 24)   # an address the model made up: the text at it is compared
 
     def test_planted_defects_are_seen(self):
         import re

@@ -297,7 +297,7 @@ makes no claim for a model that names globals and calls others.
 On `tests/c/memory.c`: 14 of 14 functions emitted; 325 calls agree, 0 differ, 11 no claim. On `tests/c/calls.c`: 6 of 6 emitted, 144 calls agree, 0 differ (in 8 of them a stand-in answers for `report`, which is only declared); swapped arguments and a stale
 memory after a call are each seen as differ. A function no unit here defines gets a stand-in. It
 answers with a value chosen by its name and the call's number (an integer, 0 or 1 for a `_Bool`, a null
-pointer), writes nothing, and the record says `stub`; the model is told the same answer. Such a call
+pointer), writes nothing but a local its caller never set, and the record says `stub`; the model is told the same answer. Such a call
 tests the caller given that answer, not the callee, and `agree` counts these calls apart. A callee that
 never returns, or whose result is not one value, still ends the call: no claim.
 When a call ends the process other than by an illegal instruction, it is made once more with a
@@ -312,7 +312,10 @@ model's call is matched by those bytes at its own argument and given those write
 lane's driver does. The span runs from the pointer to the end of the local object the call site took
 it from, so an array passed as a pointer and a byte pointer into a local are covered; where the call
 site names no local, it is one object of the pointed-at type, and a byte or void pointer then claims
-nothing. A span holding a byte the model never wrote is no claim.
+nothing. The stack is marked before the call, so a local the function never set is known by its marks
+and recorded as `__`: a byte neither side set is the same question, and one that only one side set is no
+claim. Where a stand-in is given such a place it leaves something there, shown in the record, as the
+callee it stands for would. This is taken by aligned fours: a smaller local never set stays no claim.
 
 A loop is its own definition, as the other lane writes one: it takes the memory and each local set
 where the loop starts, matches on the fuel first (one unit a turn; out of fuel is no claim), and
@@ -332,8 +335,8 @@ added for a static one), as the other lane names it. Constant data the file stat
 global with a value the lift works out, or a string literal) is stored before the body runs at an
 address made up from 0x100000000000, 16-aligned, never the same twice. A record lists each global
 under "globals". In the checker, each writable global is filled with seeded bytes before the call
-and read back after; a call returning an address of placed data is no claim, since the original's
-address is elsewhere. On `tests/c/globals.c`: 7 of 7 emitted, 144 agree, 0 differ, 24 no claim.
+and read back after; a returned address of placed data is compared by the text at it where the
+function returns characters, and is no claim otherwise, since the original's address is elsewhere. On `tests/c/globals.c`: 7 of 7 emitted, 144 agree, 0 differ, 24 no claim.
 
 A switch is a chain of tests on its value: each case runs from its label to the end of the body,
 falling through, then what follows the switch; `break` goes there and `continue` to the loop around
