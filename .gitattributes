@@ -4,6 +4,19 @@
 # fails the gate before it reaches the project. No file here is converted.
 * -text
 
+# Folded in from UOR-Foundation/UOPython with its history (UOR-Foundation/RHA-temp#3).
+# These files came with trailing whitespace or CRLF line endings, kept byte for
+# byte so the folded tree matches its source; whitespace checks skip them.
+/lifters/uopython/src/uopython/blake3.py -whitespace
+/lifters/uopython/src/uopython/register.py -whitespace
+/lifters/uopython/tests/test_logs.py -whitespace
+/lifters/uopython/tests/test_tries.py -whitespace
+
+# Folded in from UOR-Foundation/UORC with its history (UOR-Foundation/RHA-temp#3).
+# These files came with trailing whitespace or CRLF line endings, kept byte for
+# byte so the folded tree matches its source; whitespace checks skip them.
+/lifters/uorc/src/uorc/blake3.py -whitespace
+
 # Folded in from UOR-Foundation/UOThree with its history (UOR-Foundation/RHA-temp#3).
 # These files came with trailing whitespace or CRLF line endings, kept byte for
 # byte so the folded tree matches its source; whitespace checks skip them.
