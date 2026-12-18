@@ -560,6 +560,9 @@ AHEAD = 64   # the bytes of memory in front of a pointer argument the function m
 # A parameter that is a function: the sample hands in a stand-in, at an address chosen here and laid by the harness, one for
 # each number of parameters it may take (see uorc_through). Above every address the model makes up.
 THROUGH, THROUGH_STEP, THROUGH_MOST = 0x6F0000000000, 64, 3
+# The sample memory has an address of its own, the same in every run, with no memory after it: whether the bytes past it are
+# mapped no longer depends on where the linker put the harness, so a pointer just past it is recorded the same way each time.
+ARENA_AT = 0x6E0000000000
 
 
 def through_window(at):
@@ -807,7 +810,7 @@ int uorc_sigaction(int, const void *, void *) __asm__("sigaction");
 int uorc_sigaltstack(const void *, void *) __asm__("sigaltstack");
 unsigned long long uorc_stand(const char *, int);
 {lift.MODEL_ASSERT if model is None else model_assert(model)}
-static unsigned char uorc_arena[{SLOTS * WINDOW}] __attribute__((aligned(64)));
+#define uorc_arena ((unsigned char *){ARENA_AT}UL)   /* {SLOTS * WINDOW} bytes, laid by uorc_lay_arena, the page after it left unmapped */
 static int uorc_used = {ARENA};   /* the bytes of it this call has */
 static unsigned long long uorc_r;
 static int uorc_slot_reg[{SLOTS}] = {{{", ".join(["-1"] * SLOTS)}}}, uorc_slot_at[{SLOTS}], uorc_slot_end[{SLOTS}];
@@ -1099,6 +1102,13 @@ __attribute__((used)) static unsigned long long uorc_through(unsigned long long 
 /* Its addresses: one page at {THROUGH:#x}, asked for from the kernel itself, since a unit may have an mmap of its own. At each
    address, {THROUGH_STEP} apart: a jump over the address itself, the address, then the count into the fourth argument's
    register and a jump to the stand-in. Where the page cannot be had, a call through it crashes: no claim, as before. */
+static void uorc_lay_arena(void)
+{{
+	register long flags __asm__("r10") = 0x100022, none __asm__("r8") = -1, zero __asm__("r9") = 0;   /* private, anonymous, here and nowhere else */
+	unsigned long got;
+	__asm__ volatile ("syscall" : "=a"(got) : "a"(9L), "D"({ARENA_AT}L), "S"({(SLOTS * WINDOW + 4095) // 4096 * 4096}L), "d"(3L), "r"(flags), "r"(none), "r"(zero) : "rcx", "r11", "memory");
+	if (got != {ARENA_AT}UL) uorc_exit(1);   /* without it no call can be made: the harness ends, and none of its calls is read */
+}}
 static void uorc_lay_through(void)
 {{
 	register long flags __asm__("r10") = 0x100022, none __asm__("r8") = -1, zero __asm__("r9") = 0;   /* private, anonymous, here and nowhere else */
@@ -1169,6 +1179,7 @@ int main(void)
 {{
 	uorc_prctl(4, 0, 0, 0, 0);   /* PR_SET_DUMPABLE off: a call that crashes is expected, and a core dump of each takes most of the time */
 	uorc_catch();
+	uorc_lay_arena();
 	uorc_lay_through();
 """.encode() + "\n".join(lines).encode() + b"\n\treturn 0;\n}\n"
     storage = "".join(f"__attribute__((weak)) __typeof__({w}) {w};\n" + f'__asm__(".hidden {w}");\n' if complete.get(w, True) else
