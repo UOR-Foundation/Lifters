@@ -392,4 +392,5 @@ These repositories now live in folders here, with their history, as part of the 
 
 | Folder | Came from | Source commit | Notes |
 | --- | --- | --- | --- |
+| [`lifters/uopython/`](lifters/uopython/) | [UOR-Foundation/UOPython](https://github.com/UOR-Foundation/UOPython) | `6ea57437f642` | The UOPython lifter. Its main check runs here as `lifter-uopython.yml`. |
 | [`lifters/uorc/`](lifters/uorc/) | [UOR-Foundation/UORC](https://github.com/UOR-Foundation/UORC) | `73ffbcc5d2a3` | The UORC lifter. Its main check runs here as `lifter-uorc.yml`. |
