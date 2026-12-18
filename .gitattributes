@@ -16,3 +16,8 @@
 # These files came with trailing whitespace or CRLF line endings, kept byte for
 # byte so the folded tree matches its source; whitespace checks skip them.
 /lifters/uorc/src/uorc/blake3.py -whitespace
+
+# Folded in from UOR-Foundation/UOThree with its history (UOR-Foundation/RHA-temp#3).
+# These files came with trailing whitespace or CRLF line endings, kept byte for
+# byte so the folded tree matches its source; whitespace checks skip them.
+/lifters/uothree/tool/viewer/viewer.js -whitespace
