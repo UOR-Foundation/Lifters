@@ -1,7 +1,7 @@
 #!/bin/sh
 # Install the uorust CLI from a GitHub release of UOR-Foundation/UORust.
 #
-#   curl -fsSL https://afflom.github.io/UORust/install.sh | sh
+#   curl -fsSL https://uor-foundation.github.io/UORust/install.sh | sh
 #
 # Picks the release archive for this machine, checks its SHA-256 against the
 # release's SHA256SUMS, and installs the binary. Settings, all optional:
