@@ -4,7 +4,7 @@
 
 <h1 align="center">Lifters</h1>
 
-This repository brings together [Rust](#quick-start), [Python](lifters/uopython/), [C](lifters/uorc/), [Java](lifters/uorj/) and [Three.js](lifters/uothree/) lifters. The Rust command and crate are still named `uorust`.
+This repository brings together [Rust](#quick-start), [Python](lifters/uopython/), [C](lifters/uorc/), [JavaScript and TypeScript](lifters/uorj/) and [Three.js](lifters/uothree/) lifters. The Rust command and crate are still named `uorust`.
 
 ## UORust
 
