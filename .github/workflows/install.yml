@@ -71,7 +71,7 @@ jobs:
       CHANNEL: release-archive
       CHANNEL_KIND: github-release
       CHANNEL_SOURCE: publish
-      CHANNEL_COMMAND: gh release download --repo UOR-Foundation/UORust --pattern 'uorust-<target>.*'
+      CHANNEL_COMMAND: gh release download --repo UOR-Foundation/Lifters --pattern 'uorust-<target>.*'
       CHANNEL_VERIFY: sha256sum --check SHA256SUMS; gh attestation verify
     strategy:
       fail-fast: false
@@ -109,7 +109,7 @@ jobs:
       CHANNEL: install-sh
       CHANNEL_KIND: install-script
       CHANNEL_SOURCE: publish
-      CHANNEL_COMMAND: curl -fsSL https://uor-foundation.github.io/UORust/install.sh | sh
+      CHANNEL_COMMAND: curl -fsSL https://uor-foundation.github.io/Lifters/install.sh | sh
       CHANNEL_VERIFY: SHA-256 against SHA256SUMS; UORUST_ATTESTATION=1 adds gh attestation verify
     strategy:
       fail-fast: false
@@ -148,7 +148,7 @@ jobs:
           UORUST_INSTALL_DIR: ${{ runner.temp }}/served
         run: |
           set -euo pipefail
-          curl -fsSL https://uor-foundation.github.io/UORust/install.sh | sh
+          curl -fsSL https://uor-foundation.github.io/Lifters/install.sh | sh
           "$UORUST_INSTALL_DIR/uorust" --version
 
   install-ps1:
@@ -160,7 +160,7 @@ jobs:
       CHANNEL: install-ps1
       CHANNEL_KIND: install-script
       CHANNEL_SOURCE: publish
-      CHANNEL_COMMAND: powershell -ExecutionPolicy Bypass -c "irm https://uor-foundation.github.io/UORust/install.ps1 | iex"
+      CHANNEL_COMMAND: powershell -ExecutionPolicy Bypass -c "irm https://uor-foundation.github.io/Lifters/install.ps1 | iex"
       CHANNEL_VERIFY: SHA-256 against SHA256SUMS; UORUST_ATTESTATION=1 adds gh attestation verify
     steps:
       - name: Check out the revision
@@ -185,7 +185,7 @@ jobs:
         env:
           UORUST_INSTALL_DIR: ${{ runner.temp }}\served
         run: |
-          irm https://uor-foundation.github.io/UORust/install.ps1 | iex
+          irm https://uor-foundation.github.io/Lifters/install.ps1 | iex
           & "$env:UORUST_INSTALL_DIR\uorust.exe" --version
           if ($LASTEXITCODE -ne 0) { exit 1 }
 
@@ -234,7 +234,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          if ! curl -fsS -o /dev/null -A "UOR-Foundation/UORust install workflow" https://crates.io/api/v1/crates/uorust; then
+          if ! curl -fsS -o /dev/null -A "UOR-Foundation/Lifters install workflow" https://crates.io/api/v1/crates/uorust; then
             echo "::notice title=binstall::uorust is not on crates.io yet; cargo binstall uorust needs it there"
             exit 0
           fi
@@ -265,7 +265,7 @@ jobs:
           latest=$(gh api "repos/$REPOSITORY/releases/latest" --jq .tag_name)
           cargo install --locked --root "$RUNNER_TEMP/git" --git "https://github.com/$REPOSITORY" --tag "$latest" uorust
           "$RUNNER_TEMP/git/bin/uorust" --version
-          if curl -fsS -o /dev/null -A "UOR-Foundation/UORust install workflow" https://crates.io/api/v1/crates/uorust; then
+          if curl -fsS -o /dev/null -A "UOR-Foundation/Lifters install workflow" https://crates.io/api/v1/crates/uorust; then
             cargo install --locked --root "$RUNNER_TEMP/registry" uorust
             "$RUNNER_TEMP/registry/bin/uorust" --version
           else
@@ -281,7 +281,7 @@ jobs:
       CHANNEL: homebrew
       CHANNEL_KIND: homebrew-tap
       CHANNEL_SOURCE: formula
-      CHANNEL_COMMAND: brew tap uor-foundation/uorust https://github.com/UOR-Foundation/UORust && brew install uor-foundation/uorust/uorust
+      CHANNEL_COMMAND: brew tap uor-foundation/uorust https://github.com/UOR-Foundation/Lifters && brew install uor-foundation/uorust/uorust
       CHANNEL_VERIFY: the formula's sha256, written from the release's SHA256SUMS
     strategy:
       fail-fast: false
@@ -312,7 +312,7 @@ jobs:
       CHANNEL: nix
       CHANNEL_KIND: nix-flake
       CHANNEL_SOURCE: none
-      CHANNEL_COMMAND: nix run github:UOR-Foundation/UORust -- --version
+      CHANNEL_COMMAND: nix run github:UOR-Foundation/Lifters -- --version
       CHANNEL_VERIFY: the locked workspace (Cargo.lock) built from source at a pinned nixpkgs
     steps:
       - name: Check out the revision

@@ -13,7 +13,7 @@ class Formula(unittest.TestCase):
         self.e = dict(tag='v0.5.0', release=7, tagObject='a'*40, source='b'*40,
                       sums=''.join('c'*64+'  '+name+'\n' for name in sorted(f.ARCHIVES | {'platforms.json'})))
         self.workspace = dict(repository='https://github.com/'+f.REPO,
-                              homepage='https://uor-foundation.github.io/UORust/',
+                              homepage='https://uor-foundation.github.io/Lifters/',
                               license='MIT OR Apache-2.0')
         self.crate = dict(name='uorust', description='Checked project: description')
         sums = f.sums_table(self.e['sums'])
@@ -59,7 +59,7 @@ class Formula(unittest.TestCase):
     def test_render_exact_four_targets(self):
         raw=f.render(self.workspace,self.crate,self.e)
         self.assertEqual(raw.count(b'sha256 "'),4)
-        self.assertEqual(raw.count(b'https://github.com/UOR-Foundation/UORust/releases/download/v0.5.0/'),4)
+        self.assertEqual(raw.count(b'https://github.com/UOR-Foundation/Lifters/releases/download/v0.5.0/'),4)
         with self.assertRaises(ValueError):
             f.render(dict(self.workspace,repository='https://wrong.invalid'),self.crate,self.e)
 

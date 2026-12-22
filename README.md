@@ -2,7 +2,11 @@
   <img src="assets/uorust-banner.webp" alt="UORust — Rust to Prism, approved Foundation Prism of Refraction artwork" width="100%">
 </p>
 
-<h1 align="center">UORust</h1>
+<h1 align="center">Lifters</h1>
+
+This repository brings together [Rust](#quick-start), [Python](lifters/uopython/), [C](lifters/uorc/), [Java](lifters/uorj/) and [Three.js](lifters/uothree/) lifters. The Rust command and crate are still named `uorust`.
+
+## UORust
 
 <p align="center"><strong>Understand what your Rust code does, and what has actually been checked.</strong></p>
 
@@ -11,19 +15,19 @@
 **Choose a first step:** [try a routing decision](#try-routing-locally) to see how a Rust fact is classified, [generate and check the thermostat model](#quick-start) for a real source projection, or [inspect the proof boundary](#self-model-and-formal-verification) before evaluating formal claims. The pinned SDK is needed for formal verification; a projection check alone is not a proof.
 
 <p align="center">
-  <a href="https://github.com/UOR-Foundation/UORust/actions/workflows/bootstrap.yml"><img alt="Bootstrap acceptance" src="https://github.com/UOR-Foundation/UORust/actions/workflows/bootstrap.yml/badge.svg?branch=main"></a>
-  <a href="https://github.com/UOR-Foundation/UORust/actions/workflows/pages.yml"><img alt="Pages deployment" src="https://github.com/UOR-Foundation/UORust/actions/workflows/pages.yml/badge.svg?branch=main"></a>
-  <a href="https://github.com/UOR-Foundation/UORust/releases/latest"><img alt="Latest GitHub release" src="https://img.shields.io/github/v/release/UOR-Foundation/UORust?label=release"></a>
-  <a href="https://github.com/UOR-Foundation/UORust/actions/workflows/install.yml"><img alt="Installation channel verification" src="https://github.com/UOR-Foundation/UORust/actions/workflows/install.yml/badge.svg?branch=main"></a>
+  <a href="https://github.com/UOR-Foundation/Lifters/actions/workflows/bootstrap.yml"><img alt="Bootstrap acceptance" src="https://github.com/UOR-Foundation/Lifters/actions/workflows/bootstrap.yml/badge.svg?branch=main"></a>
+  <a href="https://github.com/UOR-Foundation/Lifters/actions/workflows/pages.yml"><img alt="Pages deployment" src="https://github.com/UOR-Foundation/Lifters/actions/workflows/pages.yml/badge.svg?branch=main"></a>
+  <a href="https://github.com/UOR-Foundation/Lifters/releases/latest"><img alt="Latest GitHub release" src="https://img.shields.io/github/v/release/UOR-Foundation/Lifters?label=release"></a>
+  <a href="https://github.com/UOR-Foundation/Lifters/actions/workflows/install.yml"><img alt="Installation channel verification" src="https://github.com/UOR-Foundation/Lifters/actions/workflows/install.yml/badge.svg?branch=main"></a>
   <a href="rust-toolchain.toml"><img alt="Pinned development Rust toolchain 1.97.1" src="https://img.shields.io/badge/Rust%20toolchain-1.97.1-3776ab"></a>
   <a href="LICENSE-MIT"><img alt="MIT OR Apache-2.0" src="https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-667eea"></a>
 </p>
 
 <p align="center">
-  <a href="https://uor-foundation.github.io/UORust/"><strong>Website / browser demo</strong></a> ·
+  <a href="https://uor-foundation.github.io/Lifters/"><strong>Website / browser demo</strong></a> ·
   <a href="#try-routing-locally"><strong>Try routing locally</strong></a> ·
   <a href="#quick-start"><strong>Quick start</strong></a> ·
-  <a href="https://github.com/UOR-Foundation/UORust/releases/latest"><strong>Releases</strong></a> ·
+  <a href="https://github.com/UOR-Foundation/Lifters/releases/latest"><strong>Releases</strong></a> ·
   <a href="#architecture"><strong>Architecture</strong></a> ·
   <a href="#documentation-and-repository-map"><strong>Documentation</strong></a> ·
   <a href="CONFORMANCE.md"><strong>Conformance evidence</strong></a>
@@ -103,7 +107,7 @@ UR-R12    error-enum    LexLean.inductive    behavior
 
 The [route table](model/routes.toml) is shared by the [Rust router](crates/uorust/src/route.rs) and the [LexLean model](app/src/Routes.lex.tex). Both are checked against common acceptance examples.
 
-**Important:** This demonstrates categorization, not full translation or verification of an arbitrary Rust project. The [UORust website and browser demo](https://uor-foundation.github.io/UORust/) provide the browser-facing routing experience. Consult the [Pages deployment workflow](https://github.com/UOR-Foundation/UORust/actions/workflows/pages.yml) for deployment status.
+**Important:** This demonstrates categorization, not full translation or verification of an arbitrary Rust project. The [UORust website and browser demo](https://uor-foundation.github.io/Lifters/) provide the browser-facing routing experience. Consult the [Pages deployment workflow](https://github.com/UOR-Foundation/Lifters/actions/workflows/pages.yml) for deployment status.
 
 ## Quick start
 
@@ -113,10 +117,10 @@ The walkthrough separates three tasks: obtain the CLI, generate a model and chec
 
 **Prerequisites:** Git, Cargo and the Rust toolchain selected by the checkout. Repository development pins Rust 1.97.1. A first build may need network access to fetch dependencies; workspace projection itself uses offline Cargo metadata.
 
-The tagged source installation below is the preferred published entry point on Linux/macOS. The released Windows source build is affected by [#85](https://github.com/UOR-Foundation/UORust/issues/85); use Linux or WSL for that version.
+The tagged source installation below is the preferred published entry point on Linux/macOS. The released Windows source build is affected by [#85](https://github.com/UOR-Foundation/Lifters/issues/85); use Linux or WSL for that version.
 
 ```sh
-cargo install --locked --git https://github.com/UOR-Foundation/UORust --tag v0.4.0 uorust
+cargo install --locked --git https://github.com/UOR-Foundation/Lifters --tag v0.4.0 uorust
 uorust --version
 ```
 
@@ -156,12 +160,12 @@ prismpm --project path/to/prism-project check
 
 A Prism project can contain open claims or unlifted behavior. Successful validation of its structure is **not** a proof that all source behavior was translated or certified. Inspect its generated registers and verification results.
 
-Use the matching pinned SDK, not an arbitrary newer compiler. The current Lean 4.32.1 projection pin is incompatible with the Lean 4.32.2 requirement in `prism-code` 0.11.x; [#84](https://github.com/UOR-Foundation/UORust/issues/84) tracks this upstream dependency. Do not hand-edit generated locks to work around it.
+Use the matching pinned SDK, not an arbitrary newer compiler. The current Lean 4.32.1 projection pin is incompatible with the Lean 4.32.2 requirement in `prism-code` 0.11.x; [#84](https://github.com/UOR-Foundation/Lifters/issues/84) tracks this upstream dependency. Do not hand-edit generated locks to work around it.
 
 **Working from this repository instead of installing the CLI:**
 
 ```sh
-git clone https://github.com/UOR-Foundation/UORust.git
+git clone https://github.com/UOR-Foundation/Lifters.git
 cd UORust
 cargo run --locked -p uorust -- routes
 cargo run --locked -p uorust -- project path/to/workspace --out path/to/prism-project
@@ -173,14 +177,14 @@ The workspace declares **Rust 1.89** as its minimum version and pins **Rust 1.97
 
 | Route | When to use it | Availability / qualification |
 | --- | --- | --- |
-| [GitHub release archives](https://github.com/UOR-Foundation/UORust/releases/latest) | Download a prebuilt binary and verify its digest and provenance | Check the exact assets on the release page |
-| [Tagged Cargo source](https://github.com/UOR-Foundation/UORust/releases/tag/v0.4.0) | Reproduce a known source version | `cargo install --locked --git … --tag v0.4.0 uorust` |
+| [GitHub release archives](https://github.com/UOR-Foundation/Lifters/releases/latest) | Download a prebuilt binary and verify its digest and provenance | Check the exact assets on the release page |
+| [Tagged Cargo source](https://github.com/UOR-Foundation/Lifters/releases/tag/v0.4.0) | Reproduce a known source version | `cargo install --locked --git … --tag v0.4.0 uorust` |
 | [Install scripts](install.sh) / [Windows script](install.ps1) | Scripted installation | Read the scripts before executing; they use published release assets |
 | [Homebrew formula](Formula/uorust.rb) | macOS/Linux package management | Formula is generated from release checksums; verify it targets the desired release |
-| [Nix flake](flake.nix) | Build from the pinned Nix configuration | `nix run github:UOR-Foundation/UORust -- --version` |
-| Registry installation (`cargo install uorust` or `cargo binstall uorust`) | Not an established distribution channel | Do not install an unverified package by name. [#50](https://github.com/UOR-Foundation/UORust/issues/50) tracks publication and package ownership. Use tagged Git source instead. |
+| [Nix flake](flake.nix) | Build from the pinned Nix configuration | `nix run github:UOR-Foundation/Lifters -- --version` |
+| Registry installation (`cargo install uorust` or `cargo binstall uorust`) | Not an established distribution channel | Do not install an unverified package by name. [#50](https://github.com/UOR-Foundation/Lifters/issues/50) tracks publication and package ownership. Use tagged Git source instead. |
 
-**Windows note:** The published [v0.4.0 assets](https://github.com/UOR-Foundation/UORust/releases/tag/v0.4.0) include Linux and macOS archives, **not** a Windows archive. The current [release workflow](.github/workflows/release.yml) requires all five platform builds, including Windows, before publication. This is a current source requirement, not evidence of a newly published Windows binary. Check the actual asset list for each version.
+**Windows note:** The published [v0.4.0 assets](https://github.com/UOR-Foundation/Lifters/releases/tag/v0.4.0) include Linux and macOS archives, **not** a Windows archive. The current [release workflow](.github/workflows/release.yml) requires all five platform builds, including Windows, before publication. This is a current source requirement, not evidence of a newly published Windows binary. Check the actual asset list for each version.
 
 For implemented and conditional distribution checks (a green skipped publication step is not evidence of publication), see [`install.yml`](.github/workflows/install.yml) and [`release.yml`](.github/workflows/release.yml). Environment overrides for the install scripts include `UORUST_VERSION` and `UORUST_INSTALL_DIR`.
 
@@ -250,7 +254,7 @@ The complete and up-to-date catalog belongs in the [route source](model/routes.t
 
 ## Self-model and formal verification
 
-UORust models its own architecture, feature journeys, behavior, security controls, quality requirements, design views, and release process in [`app/src/`](app/src). The browser-facing application uses the route table from that model. Visit the [UORust website](https://uor-foundation.github.io/UORust/) for the browser-facing application. Deployment availability is separate from source verification; consult the Pages workflow for deployment status.
+UORust models its own architecture, feature journeys, behavior, security controls, quality requirements, design views, and release process in [`app/src/`](app/src). The browser-facing application uses the route table from that model. Visit the [UORust website](https://uor-foundation.github.io/Lifters/) for the browser-facing application. Deployment availability is separate from source verification; consult the Pages workflow for deployment status.
 
 The product documentation page is generated from the [application model](app/src) and the [experience configuration](model/experience.toml) by [the site generator](scripts/experience/site.py). The [Pages workflow](.github/workflows/pages.yml) checks repository identity, builds the pinned application, checks content and responsive rendering, and publishes only through its separate deployment job. Source inclusion is not a deployment receipt.
 
@@ -271,11 +275,11 @@ The repository's [self-model generators](scripts/self-model) bind model records 
 
 | Boundary | What can be claimed | Where to verify |
 | --- | --- | --- |
-| Released | Versioned binaries and checksums exist for the platforms attached to a published release | [GitHub releases](https://github.com/UOR-Foundation/UORust/releases), [release workflow](.github/workflows/release.yml) |
+| Released | Versioned binaries and checksums exist for the platforms attached to a published release | [GitHub releases](https://github.com/UOR-Foundation/Lifters/releases), [release workflow](.github/workflows/release.yml) |
 | Required on PRs | The repository requires pinned-SDK acceptance; a missing or failed run does not establish acceptance | [Bootstrap workflow](.github/workflows/bootstrap.yml), [`just vv`](Justfile) |
 | Modeled and checked | The registered routes, model facets, tests and specified proof claims have their corresponding verification paths | [CONFORMANCE.md](CONFORMANCE.md), [app/](app) |
 | Measured, not complete | Not all source functions lift; residual, foreign and effect cases remain accounted for | [frontier.toml](frontier.toml), [lift verdicts](lift-verdicts.toml) |
-| Under active development | More source constructs, foreign models, MIR semantics and certified translation are being integrated | [Open pull requests](https://github.com/UOR-Foundation/UORust/pulls), [open issues](https://github.com/UOR-Foundation/UORust/issues) |
+| Under active development | More source constructs, foreign models, MIR semantics and certified translation are being integrated | [Open pull requests](https://github.com/UOR-Foundation/Lifters/pulls), [open issues](https://github.com/UOR-Foundation/Lifters/issues) |
 
 A passing build or model check certifies **the checks it actually ran**, not an arbitrary Rust program's total correctness. There is no hidden fallback that upgrades a refusal into a verified claim.
 
@@ -293,13 +297,13 @@ The acceptance boundary is **`just vv`**, executed inside the exact SDK image se
 | `just register` | Refresh the [lift frontier](frontier.toml) while refusing previously lifted functions that are no longer lifted |
 | `just new-capability <ID> <level> <suite> "<statement>"` | Register a capability with its scenario and initial failing test |
 
-For CI evidence see [Actions](https://github.com/UOR-Foundation/UORust/actions); for the precise contract, [VERIFICATION.md](VERIFICATION.md), [TEMPLATE-CONTRACT.md](TEMPLATE-CONTRACT.md), and [AGENTS.md](AGENTS.md).
+For CI evidence see [Actions](https://github.com/UOR-Foundation/Lifters/actions); for the precise contract, [VERIFICATION.md](VERIFICATION.md), [TEMPLATE-CONTRACT.md](TEMPLATE-CONTRACT.md), and [AGENTS.md](AGENTS.md).
 
 **Do not** substitute a passing partial Rust test command for `just vv`. When an external SDK or platform dependency is unavailable, report that as a blocked verification leg, not as a successful full run.
 
 ## Releases and provenance
 
-The published **[v0.4.0](https://github.com/UOR-Foundation/UORust/releases/tag/v0.4.0)** artifacts are the release discussed here. The release workflow builds archives, individual hashes and `SHA256SUMS`, and creates build-provenance attestations. A published archive is not automatically an independently verified installation. [#58](https://github.com/UOR-Foundation/UORust/issues/58) tracks the historical attestation lookup failure; do not treat v0.4.0 as newly verified under the Foundation signer.
+The published **[v0.4.0](https://github.com/UOR-Foundation/Lifters/releases/tag/v0.4.0)** artifacts are the release discussed here. The release workflow builds archives, individual hashes and `SHA256SUMS`, and creates build-provenance attestations. A published archive is not automatically an independently verified installation. [#58](https://github.com/UOR-Foundation/Lifters/issues/58) tracks the historical attestation lookup failure; do not treat v0.4.0 as newly verified under the Foundation signer.
 
 ### Release targets
 
@@ -322,7 +326,7 @@ This generated table describes the current workflow, not historical release avai
 For the historical Linux x86-64 archive, run these steps in a directory for downloaded artifacts. They describe the expected verification path, **not a currently successful provenance receipt**. GitHub has returned HTTP 404 for the historical attestation lookup. Stop if the digest or bundle retrieval fails; do not install the archive on the strength of a missing attestation.
 
 ```sh
-gh release download v0.4.0 --repo UOR-Foundation/UORust \
+gh release download v0.4.0 --repo UOR-Foundation/Lifters \
   --pattern 'uorust-x86_64-unknown-linux-gnu.tar.gz' \
   --pattern SHA256SUMS
 
@@ -330,7 +334,7 @@ grep ' uorust-x86_64-unknown-linux-gnu.tar.gz$' SHA256SUMS | sha256sum --check
 
 # Download the attestation bundle from the repository's current location.
 gh attestation download uorust-x86_64-unknown-linux-gnu.tar.gz \
-  --repo UOR-Foundation/UORust
+  --repo UOR-Foundation/Lifters
 
 # The downloaded bundle is named sha256:<archive digest>.jsonl on Linux.
 archive_digest=$(sha256sum uorust-x86_64-unknown-linux-gnu.tar.gz | cut -d ' ' -f1)
@@ -342,7 +346,7 @@ gh attestation verify uorust-x86_64-unknown-linux-gnu.tar.gz \
 
 The hash check compares the release archive with the published checksum list. The bundle is fetched using the repository's **current** location, but `--repo afflom/UORust` and `--signer-workflow afflom/UORust/.github/workflows/release.yml` deliberately verify the **historical signer identity recorded in the v0.4.0 certificate**. GitHub CLI checks `--repo` against the signed source repository identity, not just the download location. If GitHub no longer serves the historical attestation bundle after the transfer, report provenance verification as unavailable instead of silently weakening that identity check. Neither check replaces validation of the model generated from your own workspace.
 
-The installation scripts in current main default to checksum verification; `UORUST_ATTESTATION=1` requests an additional provenance check. Inspect the exact installer revision and verify the intended release-workflow identity separately. The signer-binding correction is tracked in [#58](https://github.com/UOR-Foundation/UORust/issues/58). For a future Foundation-produced release, use its actual version, subject digest and verified Foundation signer, rather than applying the historical v0.4.0 identity to new artifacts.
+The installation scripts in current main default to checksum verification; `UORUST_ATTESTATION=1` requests an additional provenance check. Inspect the exact installer revision and verify the intended release-workflow identity separately. The signer-binding correction is tracked in [#58](https://github.com/UOR-Foundation/Lifters/issues/58). For a future Foundation-produced release, use its actual version, subject digest and verified Foundation signer, rather than applying the historical v0.4.0 identity to new artifacts.
 
 ## Documentation and repository map
 
@@ -367,13 +371,13 @@ The installation scripts in current main default to checksum verification; `UORU
 - [AGENTS.md](AGENTS.md): governing instructions for agents and contributors.
 - [GOVERNANCE.md](GOVERNANCE.md): approval authority and policy amendment boundaries.
 - [ARCHITECTURE_INDEX.md](ARCHITECTURE_INDEX.md): architecture ownership and accepted decision navigation.
-- [Wayfinder roadmap](https://github.com/UOR-Foundation/UORust/issues/82): active implementation and admission tracking.
+- [Wayfinder roadmap](https://github.com/UOR-Foundation/Lifters/issues/82): active implementation and admission tracking.
 - [PrismPM documentation](https://github.com/UOR-Foundation/PrismPM/tree/main/docs/site): model format, facets and SDK.
 - [LexLean](https://github.com/UOR-Foundation/LexLean): the model language and proof compilation toolchain.
 
 ## Contributing and governance
 
-We welcome bug reports, reproduction cases, documentation improvements, and source-to-model coverage work. Start with [issues](https://github.com/UOR-Foundation/UORust/issues) and [pull requests](https://github.com/UOR-Foundation/UORust/pulls).
+We welcome bug reports, reproduction cases, documentation improvements, and source-to-model coverage work. Start with [issues](https://github.com/UOR-Foundation/Lifters/issues) and [pull requests](https://github.com/UOR-Foundation/Lifters/pulls).
 
 This repository follows [`uor/template-contract/1`](TEMPLATE-CONTRACT.md). Review [AGENTS.md](AGENTS.md) before changing behavior: new capabilities require registered IDs, acceptance scenarios and failing tests; generated evidence must be regenerated from its authoritative source; refusals must remain explicit. The full acceptance is `just vv` in the locked SDK. Do not modify the human-reviewed bootstrap trust root to make a proposed change pass.
 

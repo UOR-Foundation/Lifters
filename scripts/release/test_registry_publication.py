@@ -70,7 +70,7 @@ sys.exit(99)
             summary.touch()
             env = dict(os.environ, PATH=str(tools) + os.pathsep + os.environ["PATH"],
                        RUNNER_TEMP=str(root), GITHUB_STEP_SUMMARY=str(summary),
-                       TRACE=str(trace), MODE=mode, REPOSITORY="UOR-Foundation/UORust",
+                       TRACE=str(trace), MODE=mode, REPOSITORY="UOR-Foundation/Lifters",
                        TAG="v0.4.1", EXPECTED_TAG_OBJECT="a" * 40, GH_TOKEN="fixture")
             env["CARGO_REGISTRY_TOKEN"] = "" if mode == "missing-token" else "fixture-only"
             run = subprocess.run(["bash", "scripts/release/publish-crates.sh"], cwd=root,

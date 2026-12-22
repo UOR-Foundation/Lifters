@@ -5,7 +5,7 @@
 Every platform block is one archive SHA256SUMS lists (the archives release.yml
 builds): uorust-<arch>-<vendor>-<os>.tar.gz for macOS and Linux. The
 description, homepage, repository and license are read from the manifests.
-`brew tap uor-foundation/uorust https://github.com/UOR-Foundation/UORust` then
+`brew tap uor-foundation/uorust https://github.com/UOR-Foundation/Lifters` then
 `brew install uor-foundation/uorust/uorust` installs it.
 """
 import re, sys, tomllib

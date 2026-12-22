@@ -4,7 +4,7 @@
 # GitHub release with its SHA-256 sum and a signed build-provenance
 # attestation. The signer is this repository's release workflow through
 # GitHub's OIDC issuer; check a download with
-#   gh attestation verify uorust-<target>.tar.gz --repo UOR-Foundation/UORust
+#   gh attestation verify uorust-<target>.tar.gz --repo UOR-Foundation/Lifters
 # release-tag.yml cuts the tag for a green main whose workspace version has none
 # and dispatches this workflow for it (a tag the workflow token pushes starts
 # no `push` run); a tag pushed by hand runs it directly.
