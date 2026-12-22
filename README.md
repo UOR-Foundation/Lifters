@@ -4,7 +4,7 @@
 
 <h1 align="center">Lifters</h1>
 
-This repository brings together [Rust](#quick-start), [Python](lifters/uopython/), [C](lifters/uorc/), [Java](lifters/uorj/) and [Three.js](lifters/uothree/) lifters. The Rust command and crate are still named `uorust`.
+This repository brings together [Rust](#quick-start), [Python](lifters/uopython/), [C](lifters/uorc/), [JavaScript and TypeScript](lifters/uorj/) and [Three.js](lifters/uothree/) lifters. The Rust command and crate are still named `uorust`.
 
 ## UORust
 
@@ -166,7 +166,7 @@ Use the matching pinned SDK, not an arbitrary newer compiler. The current Lean 4
 
 ```sh
 git clone https://github.com/UOR-Foundation/Lifters.git
-cd UORust
+cd Lifters
 cargo run --locked -p uorust -- routes
 cargo run --locked -p uorust -- project path/to/workspace --out path/to/prism-project
 ```

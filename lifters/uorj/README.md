@@ -14,8 +14,8 @@ A JavaScript reviewer needs to distinguish modeled behavior, runtime-dependent s
 Understand what your JavaScript does, and what has actually been checked.
 
 UORJ is to JavaScript and TypeScript what
-[UORust](https://github.com/UOR-Foundation/UORust) is to Rust and
-[UOPython](https://github.com/UOR-Foundation/UOPython) is to Python. It reads a
+[UORust](https://github.com/UOR-Foundation/Lifters) is to Rust and
+[UOPython](../uopython/) is to Python. It reads a
 JavaScript project and turns it into a source-linked
 [Prism](https://github.com/UOR-Foundation/template) model. Its contract is
 **route, admit or refuse**, never guess:
@@ -46,7 +46,7 @@ From a source checkout (Node 22 or later):
 node --test tests/routes.test.mjs
 ```
 
-Expected: three passing route parity tests. The earlier governance pilot exposed three product defects, tracked in [#5](https://github.com/UOR-Foundation/UORJ/issues/5). [Repair #6](https://github.com/UOR-Foundation/UORJ/pull/6) subsequently passed 14/14 JavaScript tests, 261/261 kernel theorems, 42/42 acceptance vectors and a planted-defect rejection/restoration test with the pinned SDK. See [the qualification evidence](TEMPLATE-VERIFICATION.md); sampled evidence does not prove arbitrary JavaScript programs correct.
+Expected: three passing route parity tests. The earlier governance pilot exposed three product defects, tracked in [#5](https://github.com/The-UOR-Foundation-Archive/UORJ/issues/5). [Repair #6](https://github.com/The-UOR-Foundation-Archive/UORJ/pull/6) subsequently passed 14/14 JavaScript tests, 261/261 kernel theorems, 42/42 acceptance vectors and a planted-defect rejection/restoration test with the pinned SDK. See [the qualification evidence](TEMPLATE-VERIFICATION.md); sampled evidence does not prove arbitrary JavaScript programs correct.
 
 ## Try it
 

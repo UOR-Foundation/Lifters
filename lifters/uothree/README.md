@@ -14,7 +14,7 @@ A Three.js scene, and the rules a Three.js app keeps beside it, become a
 LexLean model that Lean's kernel proves. The model becomes Three.js again,
 exactly. What cannot be translated is listed with its reason, never guessed.
 
-It is to Three.js what [UORust](https://github.com/UOR-Foundation/UORust) is
+It is to Three.js what [UORust](https://github.com/UOR-Foundation/Lifters) is
 to Rust. The project is itself a Prism app, started with
 `npx prism-code@latest init`.
 
@@ -30,8 +30,8 @@ Use a disposable checkout with Git, Node.js 22 and npm. The locked
 The projection commands write model files in the checkout.
 
 ```sh
-git clone https://github.com/UOR-Foundation/UOThree.git
-cd UOThree
+git clone https://github.com/UOR-Foundation/Lifters.git
+cd Lifters/lifters/uothree
 (cd tool && npm ci)
 
 # a scene: Three.js -> LexLean -> Three.js
