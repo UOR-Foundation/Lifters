@@ -387,12 +387,11 @@ Dual licensed under [MIT](LICENSE-MIT) **or** [Apache-2.0](LICENSE-APACHE), at y
 
 ## Repositories folded in
 
-These repositories now live in folders here, with their history, as part of the organization consolidation in
-[UOR-Foundation/RHA-temp#3](https://github.com/UOR-Foundation/RHA-temp/issues/3).
+Use the local folder for current work. The archive preserves the original repository at the time of migration.
 
-| Folder | Came from | Source commit | Notes |
+| Current folder | Archived source | Source commit | Notes |
 | --- | --- | --- | --- |
-| [`lifters/uopython/`](lifters/uopython/) | [UOR-Foundation/UOPython](https://github.com/UOR-Foundation/UOPython) | `6ea57437f642` | The UOPython lifter. Its main check runs here as `lifter-uopython.yml`. |
-| [`lifters/uorc/`](lifters/uorc/) | [UOR-Foundation/UORC](https://github.com/UOR-Foundation/UORC) | `73ffbcc5d2a3` | The UORC lifter. Its main check runs here as `lifter-uorc.yml`. |
-| [`lifters/uorj/`](lifters/uorj/) | [UOR-Foundation/UORJ](https://github.com/UOR-Foundation/UORJ) | `61f87c7bce93` | The UORJ lifter. Its main check runs here as `lifter-uorj.yml`. |
-| [`lifters/uothree/`](lifters/uothree/) | [UOR-Foundation/UOThree](https://github.com/UOR-Foundation/UOThree) | `40f904f0f924` | The UOThree lifter. Its main check runs here as `lifter-uothree.yml`. |
+| [`lifters/uopython/`](lifters/uopython/) | [UOPython](https://github.com/The-UOR-Foundation-Archive/UOPython) | `6ea57437f642` | The UOPython lifter. Its main check runs here as `lifter-uopython.yml`. |
+| [`lifters/uorc/`](lifters/uorc/) | [UORC](https://github.com/The-UOR-Foundation-Archive/UORC) | `73ffbcc5d2a3` | The UORC lifter. Its main check runs here as `lifter-uorc.yml`. |
+| [`lifters/uorj/`](lifters/uorj/) | [UORJ](https://github.com/The-UOR-Foundation-Archive/UORJ) | `61f87c7bce93` | The UORJ lifter. Its main check runs here as `lifter-uorj.yml`. |
+| [`lifters/uothree/`](lifters/uothree/) | [UOThree](https://github.com/The-UOR-Foundation-Archive/UOThree) | `40f904f0f924` | The UOThree lifter. Its main check runs here as `lifter-uothree.yml`. |
