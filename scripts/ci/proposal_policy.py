@@ -10,7 +10,7 @@ import re
 from proposal_release import PATHS as RELEASE_PATHS
 from proposal_upstream import PATHS as UPSTREAM_PATHS
 
-REPOSITORY = 'UOR-Foundation/UORust'
+REPOSITORY = 'UOR-Foundation/Lifters'
 REPOSITORY_ID = 1454313193
 WORKFLOWS = {
     'ordinary': (416277722, '.github/workflows/generate.yml'),

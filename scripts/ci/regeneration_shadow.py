@@ -61,7 +61,7 @@ class Identity:
     recipe: str
 
     def valid(self):
-        return (self.repository == 'UOR-Foundation/UORust'
+        return (self.repository == 'UOR-Foundation/Lifters'
                 and self.ref == 'refs/heads/main'
                 and all(hexid(getattr(self, f), 40) for f in ('head', 'tree', 'authority_head'))
                 and all(hexid(getattr(self, f), 64) for f in ('authority_files', 'authority_lock', 'output_manifest', 'sdk_platform', 'recipe')))

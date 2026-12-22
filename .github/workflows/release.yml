@@ -4,7 +4,7 @@
 # GitHub release with its SHA-256 sum and a signed build-provenance
 # attestation. The signer is this repository's release workflow through
 # GitHub's OIDC issuer; check a download with
-#   gh attestation verify uorust-<target>.tar.gz --repo afflom/UORust
+#   gh attestation verify uorust-<target>.tar.gz --repo UOR-Foundation/Lifters
 # release-tag.yml cuts the tag for a green main whose workspace version has none
 # and dispatches this workflow for it (a tag the workflow token pushes starts
 # no `push` run); a tag pushed by hand runs it directly.
@@ -205,7 +205,7 @@ jobs:
           windows_note=$(python3 -I scripts/release/platforms.py dist "$TAG" --windows-note)
           notes="Install: curl -fsSL https://github.com/$REPOSITORY/raw/$TAG/install.sh | UORUST_VERSION=$TAG sh
           $windows_note
-          Other installation routes: cargo binstall uorust, brew install afflom/uorust/uorust, nix run github:$REPOSITORY/$TAG,
+          Other installation routes: cargo binstall uorust, brew install uor-foundation/uorust/uorust, nix run github:$REPOSITORY/$TAG,
           or from source: cargo install --locked --git https://github.com/$REPOSITORY --tag $TAG uorust
 
           Or download the archive for your platform, check it with SHA256SUMS, and verify its provenance:

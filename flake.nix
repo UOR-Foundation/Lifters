@@ -1,6 +1,6 @@
 {
-  # `nix run github:afflom/UORust -- --version` or
-  # `nix profile install github:afflom/UORust`: builds the uorust CLI from the
+  # `nix run github:UOR-Foundation/Lifters -- --version` or
+  # `nix profile install github:UOR-Foundation/Lifters`: builds the uorust CLI from the
   # locked workspace (Cargo.lock) with the nixpkgs revision pinned below, whose
   # rustc is newer than the workspace's rust-version.
   description = "uorust: project any Cargo workspace into a complete, checked Prism project";

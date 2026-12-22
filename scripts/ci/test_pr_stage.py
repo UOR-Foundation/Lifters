@@ -11,7 +11,7 @@ SOURCE = Path(__file__).with_name("pr_stage.py")
 spec = importlib.util.spec_from_file_location("pr_stage", SOURCE)
 mod = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(mod)
-REPO = "UOR-Foundation/UORust"
+REPO = "UOR-Foundation/Lifters"
 HEAD = "a" * 40
 
 

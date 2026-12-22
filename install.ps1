@@ -1,6 +1,6 @@
-# Install the uorust CLI on Windows from a GitHub release of UOR-Foundation/UORust.
+# Install the uorust CLI on Windows from a GitHub release of UOR-Foundation/Lifters.
 #
-#   powershell -ExecutionPolicy Bypass -c "irm https://uor-foundation.github.io/UORust/install.ps1 | iex"
+#   powershell -ExecutionPolicy Bypass -c "irm https://uor-foundation.github.io/Lifters/install.ps1 | iex"
 #
 # Downloads uorust-<target>.zip, checks its SHA-256 against the release's
 # SHA256SUMS, and installs uorust.exe. Settings, all optional:
@@ -8,14 +8,14 @@
 #   $env:UORUST_VERSION      the release to install, e.g. 0.4.0 (default: the latest)
 #   $env:UORUST_INSTALL_DIR  where uorust.exe goes (default: %LOCALAPPDATA%\Programs\uorust\bin),
 #                            added to the user PATH when it is not on it
-#   $env:UORUST_REPOSITORY   the GitHub repository (default: UOR-Foundation/UORust)
+#   $env:UORUST_REPOSITORY   the GitHub repository (default: UOR-Foundation/Lifters)
 #   $env:UORUST_ATTESTATION  1 to also verify the archive's build provenance with
 #                            `gh attestation verify` (requires the GitHub CLI).
 #                            Default: checksum verification only, not provenance.
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 
-$repository = if ($env:UORUST_REPOSITORY) { $env:UORUST_REPOSITORY } else { 'UOR-Foundation/UORust' }
+$repository = if ($env:UORUST_REPOSITORY) { $env:UORUST_REPOSITORY } else { 'UOR-Foundation/Lifters' }
 $installDir = if ($env:UORUST_INSTALL_DIR) { $env:UORUST_INSTALL_DIR } else { Join-Path $env:LOCALAPPDATA 'Programs\uorust\bin' }
 $version = if ($env:UORUST_VERSION) { $env:UORUST_VERSION.TrimStart('v') } else { '' }
 

@@ -13,7 +13,7 @@ from unittest import mock
 spec = importlib.util.spec_from_file_location("qualify_tag", Path(__file__).with_name("qualify_tag.py"))
 q = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(q)
-REPO, TAG, HEAD, ANNOTATED = "UOR-Foundation/UORust", "v0.4.0+build.1", "a" * 40, "b" * 40
+REPO, TAG, HEAD, ANNOTATED = "UOR-Foundation/Lifters", "v0.4.0+build.1", "a" * 40, "b" * 40
 ENDPOINT = f"repos/{REPO}/git/ref/tags/v0.4.0%2Bbuild.1"
 
 

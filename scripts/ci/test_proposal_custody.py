@@ -14,7 +14,7 @@ spec.loader.exec_module(c)
 class Custody(unittest.TestCase):
     def setUp(self):
         self.base = 'a' * 40
-        self.policy = dict(repository_id=3, repository='UOR-Foundation/UORust', workflow_id=4,
+        self.policy = dict(repository_id=3, repository='UOR-Foundation/Lifters', workflow_id=4,
                            path='.github/workflows/generate.yml')
         identity = dict(id=3, full_name=self.policy['repository'])
         self.run = dict(id=10, run_attempt=2, workflow_id=4, path=self.policy['path'],

@@ -1,6 +1,6 @@
 # Maintainer directory
 
-Repository: [UOR-Foundation/UORust](https://github.com/UOR-Foundation/UORust)
+Repository: [UOR-Foundation/Lifters](https://github.com/UOR-Foundation/Lifters)
 
 Evidence captured on 2026-11-24. This document is a bounded census of
 accepted GitHub pull requests and unresolved repository appointments.
@@ -17,8 +17,8 @@ It does not create or claim GitHub/Discord permissions.
 
 | GitHub identity | Accepted work | Verified receipt |
 | --- | --- | --- |
-| @Knapp-Kevin | MIR and embedding byte-level regression coverage | [Merged PR #64](https://github.com/UOR-Foundation/UORust/pull/64) |
-| @afflom | Construct-class lift and Prism factory integration | [Merged PR #10](https://github.com/UOR-Foundation/UORust/pull/10) |
+| @Knapp-Kevin | MIR and embedding byte-level regression coverage | [Merged PR #64](https://github.com/UOR-Foundation/Lifters/pull/64) |
+| @afflom | Construct-class lift and Prism factory integration | [Merged PR #10](https://github.com/UOR-Foundation/Lifters/pull/10) |
 
 This is not an exhaustive repository contribution history. Open PRs and
 unreviewed branch pushes are not accepted contribution receipts.

@@ -7,7 +7,7 @@ import hashlib
 import re
 import tomllib
 
-REPO = 'UOR-Foundation/UORust'
+REPO = 'UOR-Foundation/Lifters'
 REPO_ID = 1454313193
 BOOTSTRAP_ID = 414984523
 SHA = r'[0-9a-f]{40}'

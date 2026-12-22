@@ -18,7 +18,7 @@ version_of() {
 }
 status_of() {
   curl --silent --show-error --max-time 30 --output "$RUNNER_TEMP/registry.json" --write-out '%{http_code}' \
-    -A 'UOR-Foundation/UORust release workflow' "https://crates.io/api/v1/crates/$1/$2"
+    -A 'UOR-Foundation/Lifters release workflow' "https://crates.io/api/v1/crates/$1/$2"
 }
 require_absent() {
   local status
