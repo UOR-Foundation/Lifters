@@ -166,7 +166,7 @@ Use the matching pinned SDK, not an arbitrary newer compiler. The current Lean 4
 
 ```sh
 git clone https://github.com/UOR-Foundation/Lifters.git
-cd UORust
+cd Lifters
 cargo run --locked -p uorust -- routes
 cargo run --locked -p uorust -- project path/to/workspace --out path/to/prism-project
 ```
