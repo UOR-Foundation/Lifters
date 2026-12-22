@@ -13,8 +13,8 @@ C code can hide behavior in implicit conversions and target-specific semantics. 
 
 Understand what your C code does, and what has actually been checked.
 
-UORC is to C what [UORust](https://github.com/UOR-Foundation/UORust) is to Rust
-and [UOPython](https://github.com/UOR-Foundation/UOPython) is to Python. It
+UORC is to C what [UORust](https://github.com/UOR-Foundation/Lifters) is to Rust
+and [UOPython](../uopython/) is to Python. It
 reads a C project and turns it into a source-linked
 [Prism model](https://github.com/UOR-Foundation/prismpm). Its contract is
 **route, admit or refuse**, never guess:

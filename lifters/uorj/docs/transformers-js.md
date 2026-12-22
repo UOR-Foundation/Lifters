@@ -137,7 +137,7 @@ with typescript 5.9.3, the version pinned here. The checker resolves those
 types, typedef imports included, so a function needs no rewriting: only 50 of
 1,042 declared functions stopped for an untyped parameter. One reader covers
 `.js` and `.ts`. An ESTree parser such as acorn, which
-[UOThree](https://github.com/UOR-Foundation/UOThree) uses for its rules
+[UOThree](../../uothree/) uses for its rules
 dialect, gives no types; every parameter would have to be inferred from use
 or annotated by hand.
 

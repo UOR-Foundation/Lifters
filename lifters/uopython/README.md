@@ -13,7 +13,7 @@ When reviewing Python code, distinguish what has been modeled from what is merel
 
 Understand what your Python code does, and what has actually been checked.
 
-UOPython is to Python what [UORust](https://github.com/UOR-Foundation/UORust)
+UOPython is to Python what [UORust](https://github.com/UOR-Foundation/Lifters)
 is to Rust. It reads a Python project and turns it into a source-linked
 [Prism](https://github.com/UOR-Foundation/template) model. Its contract is
 **route, admit or refuse**, never guess:
@@ -37,14 +37,14 @@ From a source checkout, using Python 3.11 or later and a POSIX shell:
 printf 'def-body' | PYTHONPATH=src python -m uopython route
 ```
 
-Expected first line: `route UP-R13`. Earlier source `01be9383` passed 3/3 route parity tests on Python 3.12, but its full native suite passed only 16/19; see [#1](https://github.com/UOR-Foundation/UOPython/issues/1). The source at `7a4efd54` was subsequently qualified on CPython 3.11.18: 49 Python tests, 702 kernel theorems and 39 acceptance vectors passed using Prism SDK 0.11.14 (see [qualification evidence](https://github.com/UOR-Foundation/UOPython/issues/1#issuecomment-7685792126)). Cross-version frontier identity compatibility remains open in [#5](https://github.com/UOR-Foundation/UOPython/issues/5); the 3.11 qualification is not a claim that newer interpreters reproduce the same identities.
+Expected first line: `route UP-R13`. Earlier source `01be9383` passed 3/3 route parity tests on Python 3.12, but its full native suite passed only 16/19; see [#1](https://github.com/UOR-Foundation/Lifters/issues/123). The source at `7a4efd54` was subsequently qualified on CPython 3.11.18: 49 Python tests, 702 kernel theorems and 39 acceptance vectors passed using Prism SDK 0.11.14 (see [qualification evidence](https://github.com/UOR-Foundation/Lifters/issues/123#issuecomment-7685792126)). Cross-version frontier identity compatibility remains open in [#5](https://github.com/UOR-Foundation/Lifters/issues/122); the 3.11 qualification is not a claim that newer interpreters reproduce the same identities.
 
 ## Try it
 
 Lift any Python project into a Prism project that Lean's kernel checks:
 
 ```sh
-pip install git+https://github.com/UOR-Foundation/UOPython   # Python 3.11 or later; no dependencies
+pip install "git+https://github.com/UOR-Foundation/Lifters#subdirectory=lifters/uopython"   # Python 3.11 or later; no dependencies
 uopython project path/to/project lifted   # writes lifted/, a complete Prism project
 cd lifted && npx prism-code@0.11.14 check # Lean's kernel checks every lifted function against CPython's answers
 uopython check path/to/project lifted     # exits 1 when lifted/ no longer matches the source
