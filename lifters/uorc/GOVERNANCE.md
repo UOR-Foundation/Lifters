@@ -1,5 +1,7 @@
 # Repository governance
 
+This folder is part of UOR-Foundation/Lifters, whose [governance](../../GOVERNANCE.md) and [maintainer directory](../../MAINTAINERS.md) apply. The entries below record what is set for this folder alone.
+
 The [Foundation Governance Framework](https://github.com/UOR-Foundation/.github/blob/main/governance/GOVERNANCE.md) and [Repository Standards](https://github.com/UOR-Foundation/.github/blob/main/STANDARDS.md) apply. Preserve repository-specific accepted technical requirements and the product model's authority.
 
 ## Roles

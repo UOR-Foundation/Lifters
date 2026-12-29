@@ -91,7 +91,7 @@ The translator reads its type table out of that same model
 | Translator | Rust, trusted, cross-tested | JavaScript, trusted, cross-tested |
 | Reverse direction | Function export only | Whole scene and whole rules file, exact |
 | Facets | Architecture, design, features, behaviour, security, quality, release | Scene and behaviour only |
-| Translator in LexLean | Partly: 167 functions certified | A start: the float model (32 functions) and the scene's number checks (4) are one source, run by the tool and lifted into the model |
+| Translator in LexLean | Partly: 228 functions certified | A start: the float model (32 functions) and the scene's number checks (4) are one source, run by the tool and lifted into the model |
 | Routes | Rust facts | Object, material and geometry types, and the reasons a rule is carried |
 
 Two things UORust has that UOThree does not: the other five facets, and a

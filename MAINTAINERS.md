@@ -4,14 +4,18 @@ Repository: [UOR-Foundation/Lifters](https://github.com/UOR-Foundation/Lifters)
 
 Evidence captured on 2026-11-24. This document is a bounded census of
 accepted GitHub pull requests and unresolved repository appointments.
-It does not create or claim GitHub/Discord permissions.
+It does not create or claim GitHub/Discord permissions. The repository was
+named UORust until 2026-12-22.
 
 ## Ownership and appointments
 
 - Current default branch `.github/CODEOWNERS`: **ABSENT** on inspection.
 - Accountable owner and amendment authority acceptance: **NOT_ESTABLISHED
   by this directory**.
-- Formally appointed maintainers, authority and scopes: **NOT_ESTABLISHED**.
+- Formally appointed maintainers, authority and scopes: **NOT_ESTABLISHED**
+  by this directory.
+- [GOVERNANCE.md](GOVERNANCE.md) names the accountable owner, the secondary
+  accountable owner and the maintainers.
 
 ## Accepted contributors
 
