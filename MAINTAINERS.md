@@ -9,8 +9,12 @@ named UORust until 2026-12-22.
 
 ## Ownership and appointments
 
-- Current default branch `.github/CODEOWNERS`: **ABSENT** on inspection
-  (checked again on 2026-12-29).
+- [.github/CODEOWNERS](.github/CODEOWNERS), added on 2026-12-29, requests review
+  from @afflom.
+- Default owner: @afflom, under
+  [D16](https://github.com/UOR-Foundation/.github/blob/main/toc/decisions.md) of
+  the Foundation's decision log (2026-12-17). This is a default, not an accepted
+  appointment.
 - Accountable owner and amendment authority acceptance: **NOT_ESTABLISHED
   by this directory**.
 - Formally appointed maintainers, authority and scopes: **NOT_ESTABLISHED**
