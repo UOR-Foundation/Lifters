@@ -56,7 +56,7 @@ verify registrations; the frame's checks are the real ones.
 2. Serve `out/` as static files at `https://id.uor.foundation`, HTTPS only,
    with HSTS. Do not set `Cross-Origin-Opener-Policy: same-origin`: the
    popup fallback needs `window.opener`.
-3. Deploy the registry's `/passkey/` routes (UOR-Foundation/kappa-registry)
+3. Deploy the registry's `/passkey/` routes (source in UOR-Foundation/prism-registry under `kappa/`)
    with `https://id.uor.foundation` as the allowed identity origin.
 
 Ship the frame change only after steps 2 and 3 are live: every Prism app

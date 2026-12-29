@@ -14,7 +14,7 @@ A Three.js scene, and the rules a Three.js app keeps beside it, become a
 LexLean model that Lean's kernel proves. The model becomes Three.js again,
 exactly. What cannot be translated is listed with its reason, never guessed.
 
-It is to Three.js what [UORust](https://github.com/UOR-Foundation/UORust) is
+It is to Three.js what [UORust](https://github.com/UOR-Foundation/Lifters) is
 to Rust. The project is itself a Prism app, started with
 `npx prism-code@latest init`.
 
@@ -30,8 +30,8 @@ Use a disposable checkout with Git, Node.js 22 and npm. The locked
 The projection commands write model files in the checkout.
 
 ```sh
-git clone https://github.com/UOR-Foundation/UOThree.git
-cd UOThree
+git clone https://github.com/UOR-Foundation/Lifters.git
+cd Lifters/lifters/uothree
 (cd tool && npm ci)
 
 # a scene: Three.js -> LexLean -> Three.js
@@ -91,7 +91,7 @@ The translator reads its type table out of that same model
 | Translator | Rust, trusted, cross-tested | JavaScript, trusted, cross-tested |
 | Reverse direction | Function export only | Whole scene and whole rules file, exact |
 | Facets | Architecture, design, features, behaviour, security, quality, release | Scene and behaviour only |
-| Translator in LexLean | Partly: 167 functions certified | A start: the float model (32 functions) and the scene's number checks (4) are one source, run by the tool and lifted into the model |
+| Translator in LexLean | Partly: 228 functions certified | A start: the float model (32 functions) and the scene's number checks (4) are one source, run by the tool and lifted into the model |
 | Routes | Rust facts | Object, material and geometry types, and the reasons a rule is carried |
 
 Two things UORust has that UOThree does not: the other five facets, and a

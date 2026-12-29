@@ -1,5 +1,7 @@
 # Repository governance
 
+This folder is part of UOR-Foundation/Lifters, whose [governance](../../GOVERNANCE.md) and [maintainer directory](../../MAINTAINERS.md) apply. The entries below record what is set for this folder alone.
+
 The [Foundation Governance Framework](https://github.com/UOR-Foundation/.github/blob/main/governance/GOVERNANCE.md) and [Repository Standards](https://github.com/UOR-Foundation/.github/blob/main/STANDARDS.md) apply. Preserve repository-specific accepted technical requirements and the product model's authority.
 
 ## Roles
@@ -16,4 +18,4 @@ Foundation policy and authenticated owner decisions govern amendments, exception
 
 ## Hosted qualification candidate
 
-The repository baseline workflow is copied from the neutral Template at commit `3119807dca6f1d97b86383681eed714087bc6f6a` without altering its guard. The native qualification workflow runs the existing pinned Prism SDK and JavaScript tests on a read-only runner; it does not introduce a different product gate or release workflow. Verify actual execution and structural negative controls before admission. Required provider check binding, source-bound legacy lock reconciliation, authenticated authority and Qortara semantic/native evidence remain separate. No new release or deployment authority is granted.
+The repository baseline workflow is copied from the neutral Template at commit `3119807dca6f1d97b86383681eed714087bc6f6a` without altering its guard. Neither workflow under `lifters/uorj/.github/` runs from this folder. The native qualification runs from the root [`lifter-uorj.yml`](../../.github/workflows/lifter-uorj.yml), and nothing runs the baseline check. The native qualification workflow runs the existing pinned Prism SDK and JavaScript tests on a read-only runner; it does not introduce a different product gate or release workflow. Verify actual execution and structural negative controls before admission. Required provider check binding, source-bound legacy lock reconciliation, authenticated authority and Qortara semantic/native evidence remain separate. No new release or deployment authority is granted.
