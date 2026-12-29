@@ -9,7 +9,8 @@ named UORust until 2026-12-22.
 
 ## Ownership and appointments
 
-- Current default branch `.github/CODEOWNERS`: **ABSENT** on inspection.
+- Current default branch `.github/CODEOWNERS`: **ABSENT** on inspection
+  (checked again on 2026-12-29).
 - Accountable owner and amendment authority acceptance: **NOT_ESTABLISHED
   by this directory**.
 - Formally appointed maintainers, authority and scopes: **NOT_ESTABLISHED**
