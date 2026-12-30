@@ -5,5 +5,8 @@ revision-bound contracts here, never grant approvals through index prose.
 
 ## Architecture owner register
 
-No owner pages are registered yet. Coverage is NOT_ESTABLISHED until
-scoped owners are added and their design accepted.
+- [Lifters model and runtime](architecture/lifters-model-and-runtime.md)
+
+The linked page routes to the repository-owned model, implementations and
+verification boundaries. Its registration is not design approval; owner
+acceptance remains pending.
