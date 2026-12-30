@@ -23,7 +23,7 @@ WORKFLOWS = (
     ROOT / ".github/workflows/pages.yml",
     ROOT / ".github/workflows/try-page.yml",
 )
-ACTUAL_REPO = "UOR-Foundation/UORust"
+ACTUAL_REPO = "UOR-Foundation/Lifters"
 CANONICAL = "https://github.com/" + ACTUAL_REPO
 STALE = "https://github.com/afflom/uorust"
 STEP_NAME = "      - name: Refuse stale Pages repository identity before costly build work\n"

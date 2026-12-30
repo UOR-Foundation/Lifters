@@ -1,5 +1,7 @@
 # Security policy
 
+This folder is part of UOR-Foundation/Lifters, whose [security policy](../../SECURITY.md) applies; report vulnerabilities as it says. The entries below record what is set for this folder alone.
+
 The [Foundation security policy](https://github.com/UOR-Foundation/.github/blob/main/SECURITY.md) applies to this repository, including reporting, response, remediation and coordinated disclosure.
 
 ## Reporting vulnerabilities

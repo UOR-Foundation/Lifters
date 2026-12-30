@@ -26,7 +26,7 @@ spec.loader.exec_module(shadow)
 Identity, Receipt, Observation, WRITERS, decide = shadow.Identity, shadow.Receipt, shadow.Observation, shadow.WRITERS, shadow.decide
 
 # ------------------------------------------------ the kernel's tests, ported
-I = Identity('UOR-Foundation/UORust', 'refs/heads/main', 'a'*40, 'b'*40, 'c'*40, 'd'*64, 'e'*64, 'f'*64, '1'*64, '2'*64)
+I = Identity('UOR-Foundation/Lifters', 'refs/heads/main', 'a'*40, 'b'*40, 'c'*40, 'd'*64, 'e'*64, 'f'*64, '1'*64, '2'*64)
 R = Receipt(I, 100, 2, 'VERIFIED_NOOP', WRITERS, False)
 O = Observation(I, 'schedule', True, True, True, I.head, I.head, 100, 2, 'success', True, True, True, True)
 
@@ -96,7 +96,7 @@ def git(cwd, *args, env=None):
 
 
 class Adapter(unittest.TestCase):
-    REPO = "UOR-Foundation/UORust"
+    REPO = "UOR-Foundation/Lifters"
 
     def setUp(self):
         self.tmp = pathlib.Path(self.enterContext(tempfile.TemporaryDirectory()))

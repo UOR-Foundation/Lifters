@@ -13,8 +13,8 @@ C code can hide behavior in implicit conversions and target-specific semantics. 
 
 Understand what your C code does, and what has actually been checked.
 
-UORC is to C what [UORust](https://github.com/UOR-Foundation/UORust) is to Rust
-and [UOPython](https://github.com/UOR-Foundation/UOPython) is to Python. It
+UORC is to C what [UORust](https://github.com/UOR-Foundation/Lifters) is to Rust
+and [UOPython](../uopython/) is to Python. It
 reads a C project and turns it into a source-linked
 [Prism model](https://github.com/UOR-Foundation/prismpm). Its contract is
 **route, admit or refuse**, never guess:
@@ -32,7 +32,7 @@ reads a C project and turns it into a source-linked
 
 ## Evaluate the route-only path
 
-From a source checkout, using Python 3.11 or later and a POSIX shell:
+From `lifters/uorc/` in a source checkout, using Python 3.11 or later and a POSIX shell:
 
 ```sh
 printf 'function-body' | PYTHONPATH=src python -m uorc route
@@ -241,8 +241,8 @@ UORC_MODELLED=FOLDER python -m uorc agree FILE.c
 - A struct member is read and written at the offset and width clang states for it.
 - What C leaves undefined is no claim, never a guess: a byte the map does not hold, a zero divisor,
   a shift by the width or more.
-- It reads integers, pointers, members, subscripts, enums with a name, `if`, and void results. It
-  refuses loops, switch, globals, bit-fields and structs copied whole.
+- It reads integers, pointers, members, subscripts, enums with a name, `if`, and void results, and the
+  loops, switches, globals and whole-struct copies described below. It refuses bit-fields.
 - A local whose address is taken, a local array and a local struct live in a frame in memory, at
   addresses made up as the other lane makes them; a read before a write is no claim. An initializer
   list zero-fills the object, then stores its members.
@@ -360,6 +360,5 @@ A call through a pointer is the other lane's `(kCall callbacks target a..f)`: th
 gives the stand-in for the target, taken to write nothing, and a target it does not hold is no
 claim. The record says `indirect` and carries that note. This checker cannot yet give the model a
 real callee, so it gives every such call no claim: these functions are emitted and pass lexlean
-check, and nothing here says their calls agree. This is
-not yet a row of the register of claims in `model/ids.toml`, and no emitted text has been through
-`lexlean check`.
+check, and nothing here says their calls agree. The emitter is
+row `UC-13` of `model/ids.toml`, level `open`.

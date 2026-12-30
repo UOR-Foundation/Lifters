@@ -63,7 +63,7 @@ def bind(policy, latest, attempt, artifact, archive, current_main, jobs=None):
                                        ('repository_id', 'repository', 'workflow_id', 'path'))
     writer = scope_for_path(path)
     require(type(repo_id) is int and repo_id > 0 and type(workflow_id) is int and workflow_id > 0
-            and repo == 'UOR-Foundation/UORust' and writer is not None,
+            and repo == 'UOR-Foundation/Lifters' and writer is not None,
             'unapproved producer policy')
     require(isinstance(current_main, str) and re.fullmatch(r'[0-9a-f]{40}', current_main),
             'invalid base identity')

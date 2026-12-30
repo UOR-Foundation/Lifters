@@ -3,7 +3,7 @@ import hashlib
 import re
 import tomllib
 
-REPO = 'UOR-Foundation/UORust'
+REPO = 'UOR-Foundation/Lifters'
 SHA = r'[0-9a-f]{40}'
 TAG = r'v[0-9]+\.[0-9]+\.[0-9]+'
 TARGETS = {
@@ -56,7 +56,7 @@ def render(workspace, crate, e):
     rows = sums_table(e['sums'])
     require(crate['name'] == 'uorust'
             and workspace['repository'] == 'https://github.com/' + REPO
-            and workspace['homepage'] == 'https://uor-foundation.github.io/UORust/'
+            and workspace['homepage'] == 'https://uor-foundation.github.io/Lifters/'
             and workspace['license'] == 'MIT OR Apache-2.0',
             'noncanonical formula metadata')
     desc = crate['description'].split(':')[0].strip().rstrip('.')

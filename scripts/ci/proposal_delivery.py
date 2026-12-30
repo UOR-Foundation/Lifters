@@ -28,7 +28,7 @@ from proposal_release import check_green, observation_shape
 from proposal_upstream import verify_upstream
 from proposal_formula import verify_published
 
-REPO = 'UOR-Foundation/UORust'
+REPO = 'UOR-Foundation/Lifters'
 POLICY = dict(repository=REPO, repository_id=1454313193,
               workflow_id=416277722, path='.github/workflows/generate.yml')
 API = 'https://api.github.com/repos/' + REPO

@@ -1,8 +1,8 @@
 # Pages repository identity: planted-defect verification
 
-**Scope:** UORust [Pages repair PR #39](https://github.com/UOR-Foundation/UORust/pull/39), after the transfer from `afflom/uorust` to `UOR-Foundation/UORust`.
+**Scope:** UORust [Pages repair PR #39](https://github.com/UOR-Foundation/Lifters/pull/39), after the transfer from `afflom/uorust` to `UOR-Foundation/UORust`. The repository was renamed `UOR-Foundation/Lifters` on 2026-12-22, and the control values below are the current ones.
 
-**Production baseline:** [run #44853624994](https://github.com/UOR-Foundation/UORust/actions/runs/44853624994) on merged PR #38 successfully built and signed the holo, then `bootstrap/page.mjs` rejected `site/app.json.repository = https://github.com/afflom/uorust` while `GITHUB_REPOSITORY=UOR-Foundation/UORust`. Upload and publish were correctly skipped.
+**Production baseline:** [run #44853624994](https://github.com/UOR-Foundation/Lifters/actions/runs/44853624994) on merged PR #38 successfully built and signed the holo, then `bootstrap/page.mjs` rejected `site/app.json.repository = https://github.com/afflom/uorust` while `GITHUB_REPOSITORY=UOR-Foundation/UORust`. Upload and publish were correctly skipped.
 
 ## Negative controls for the *new* early CI preflights
 
@@ -10,8 +10,8 @@
 
 | Case | Input value of `repository` | Required outcome |
 | --- | --- | --- |
-| Planted transferred-repo defect | `https://github.com/afflom/uorust` | Exit nonzero; diagnostic `site/app.json repository mismatch: https://github.com/afflom/uorust != https://github.com/UOR-Foundation/UORust` |
-| Restored correct control | `https://github.com/UOR-Foundation/UORust` | Exit 0 |
+| Planted transferred-repo defect | `https://github.com/afflom/uorust` | Exit nonzero; diagnostic `site/app.json repository mismatch: https://github.com/afflom/uorust != https://github.com/UOR-Foundation/Lifters` |
+| Restored correct control | `https://github.com/UOR-Foundation/Lifters` | Exit 0 |
 | Missing property | Absent | Exit nonzero with `repository mismatch` |
 | Malformed property | Numeric `123` or empty string | Exit nonzero with `repository mismatch` |
 | Absent/duplicate preflight | Workflow source mutated or guard removed | `workflow_guard` fails before running fixture |

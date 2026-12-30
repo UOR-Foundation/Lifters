@@ -14,7 +14,8 @@ the starter app this one replaced.
 | `uothree check`, `uothree check-rules` | The committed models are the fixtures' projections, byte for byte |
 | `node tool/defects.mjs` | Each planted defect below is caught |
 
-`.github/workflows/check.yml` runs all of them on every pull request.
+The repository's [`lifter-uothree.yml`](../../.github/workflows/lifter-uothree.yml) runs all of them on
+every pull request that changes this folder.
 
 ## Planted defects
 

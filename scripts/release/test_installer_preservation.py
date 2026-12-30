@@ -11,7 +11,7 @@ import tomllib
 import unittest
 
 SOURCE = Path(__file__).resolve().parents[2] / "install.sh"
-REPO = "UOR-Foundation/UORust"
+REPO = "UOR-Foundation/Lifters"
 NAME = "uorust-x86_64-unknown-linux-gnu"
 OLD = b'#!/bin/sh\nprintf "old fixture\\n"\n'
 NEW = b'#!/bin/sh\nprintf "new fixture\\n"\n'
@@ -41,7 +41,7 @@ print({'-s': 'Linux', '-m': 'x86_64'}[sys.argv[1]])
 args = sys.argv[1:]
 dst = pathlib.Path(args[args.index('-o') + 1])
 url = args[-1]
-assert url.startswith('https://github.com/UOR-Foundation/UORust/releases/')
+assert url.startswith('https://github.com/UOR-Foundation/Lifters/releases/')
 shutil.copyfile(pathlib.Path(os.environ['ASSETS']) / url.rsplit('/', 1)[-1], dst)
 if os.environ['MODE'] == 'checksum' and dst.name.endswith('.tar.gz'):
     dst.write_bytes(dst.read_bytes() + b'bad')
@@ -51,7 +51,7 @@ args = sys.argv[1:]
 pathlib.Path(os.environ['TRACE']).write_text(json.dumps(args))
 assert args[:2] == ['attestation', 'verify'] and pathlib.Path(args[2]).is_file()
 mode = os.environ['MODE']
-repo = 'afflom/UORust' if mode == 'wrong-repo' else 'UOR-Foundation/UORust'
+repo = 'afflom/UORust' if mode == 'wrong-repo' else 'UOR-Foundation/Lifters'
 workflow = repo + ('/.github/workflows/other.yml' if mode == 'wrong-workflow' else '/.github/workflows/release.yml')
 if mode in ('absent', 'forged'):
     sys.exit(1)
@@ -129,11 +129,11 @@ class DistributionIdentity(unittest.TestCase):
     def test_workspace_distribution_urls(self):
         package = tomllib.loads((SOURCE.parent / "Cargo.toml").read_text())["workspace"]["package"]
         self.assertEqual(package["repository"], "https://github.com/" + REPO)
-        self.assertEqual(package["homepage"], "https://uor-foundation.github.io/UORust/")
+        self.assertEqual(package["homepage"], "https://uor-foundation.github.io/Lifters/")
 
     def test_windows_default_repository(self):
         script = (SOURCE.parent / "install.ps1").read_text()
-        self.assertIn("else { 'UOR-Foundation/UORust' }", script)
+        self.assertIn("else { 'UOR-Foundation/Lifters' }", script)
 
     def test_windows_workflow_binding_and_refusal_precede_install(self):
         script = (SOURCE.parent / "install.ps1").read_text()

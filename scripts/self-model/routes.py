@@ -3,7 +3,7 @@ from model/routes.toml, and append the [[vector]] rows to routes.toml.
 
 The responses are computed here by an independent oracle of the routing rule;
 the compiled guest replays them under `prismpm verify`."""
-import sys, tomllib, re
+import json, sys, tomllib, re
 
 root = sys.argv[1]
 src = open(f"{root}/model/routes.toml", "rb").read()
@@ -141,10 +141,21 @@ tpl = re.sub(r"\(prim split_exact text \"\\n\" \(\d+ : UInt32\)", lambda m: f'(p
 # too-large vector reaches the guest and its answer is modeled.
 tpl = re.sub(r"requestMaximum := \(\d+ : UInt32\)", f"requestMaximum := ({LIMIT} : UInt32)", tpl)
 tpl = re.sub(r"guestAllocationMaximum := \(\d+ : UInt32\)", f"guestAllocationMaximum := ({LIMIT + 1} : UInt32)", tpl)
-# The generated program's package version is the workspace's.
-cargo = open(f"{root}/Cargo.toml", encoding="utf-8").read()
-version = re.search(r'\[workspace\.package\][^\[]*?\nversion = "([^"]+)"', cargo).group(1)
-tpl = re.sub(r'cargoVersion := "[^"]*"', f'cargoVersion := "{version}"', tpl)
+# Keep generated package and workbench links aligned with Cargo through repository moves.
+with open(f"{root}/Cargo.toml", "rb") as manifest:
+    package = tomllib.load(manifest)["workspace"]["package"]
+
+
+def replace_field(text, field, value):
+    literal = json.dumps(value, ensure_ascii=False)
+    updated, count = re.subn(re.escape(field) + r' := "[^"]*"', lambda _: field + ' := ' + literal, text)
+    if count != 1:
+        raise ValueError(f"expected one {field}, found {count}")
+    return updated
+
+
+for key in ("version", "repository", "homepage"):
+    tpl = replace_field(tpl, "cargo" + key.title(), package[key])
 open(f"{root}/app/src/Routes.lex.tex", "w").write(tpl)
 
 def lstr2(t):
@@ -171,6 +182,8 @@ g = open(f"{root}/app/src/Guide.lex.tex").read()
 g = re.sub(r"(name: examples,\n  parameters: \[\],\n  result: \(List [^\n]*\),\n  body: ).*\n", lambda m: m.group(1) + ex_lit + "\n", g)
 g = re.sub(r"(name: sections,\n  parameters: \[\],\n  result: \(List [^\n]*\),\n  body: ).*\n", lambda m: m.group(1) + sec_lit + "\n", g)
 g = re.sub(r'explanation := "The request is longer than \d+ bytes[^"]*"', f'explanation := "The request is longer than {LIMIT} bytes, the length of one that names every kind of the table once."', g)
+g = replace_field(g, 'label := "Source", httpsUrl', package["repository"])
+g = replace_field(g, 'label := "Route table", httpsUrl', package["repository"] + "/blob/main/model/routes.toml")
 open(f"{root}/app/src/Guide.lex.tex", "w").write(g)
 
 def tq(s):

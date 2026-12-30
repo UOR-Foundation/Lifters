@@ -1,14 +1,14 @@
 #!/bin/sh
-# Install the uorust CLI from a GitHub release of UOR-Foundation/UORust.
+# Install the uorust CLI from a GitHub release of UOR-Foundation/Lifters.
 #
-#   curl -fsSL https://afflom.github.io/UORust/install.sh | sh
+#   curl -fsSL https://uor-foundation.github.io/Lifters/install.sh | sh
 #
 # Picks the release archive for this machine, checks its SHA-256 against the
 # release's SHA256SUMS, and installs the binary. Settings, all optional:
 #
 #   UORUST_VERSION      the release to install, e.g. 0.4.0 (default: the latest)
 #   UORUST_INSTALL_DIR  where the binary goes (default: $HOME/.local/bin)
-#   UORUST_REPOSITORY   the GitHub repository (default: UOR-Foundation/UORust)
+#   UORUST_REPOSITORY   the GitHub repository (default: UOR-Foundation/Lifters)
 #   UORUST_ATTESTATION  1 to also verify the archive's build provenance with
 #                       `gh attestation verify` (requires the GitHub CLI).
 #                       Default: checksum verification only, not provenance.
@@ -17,10 +17,13 @@
 # uorust-<target>/uorust. A target the release has no archive for is refused.
 set -eu
 
-repository=${UORUST_REPOSITORY:-UOR-Foundation/UORust}
+repository=${UORUST_REPOSITORY:-UOR-Foundation/Lifters}
 install_dir=${UORUST_INSTALL_DIR:-${HOME:?}/.local/bin}
 version=${UORUST_VERSION:-}
 version=${version#v}
+
+# Building from source: the release tag when a version is set, else the default branch.
+source_build="cargo install --locked --git https://github.com/$repository${version:+ --tag v$version} uorust"
 
 say() { printf 'uorust-install: %s\n' "$*" >&2; }
 die() {
@@ -31,12 +34,12 @@ die() {
 case $(uname -s) in
   Linux) os=unknown-linux-gnu ;;
   Darwin) os=apple-darwin ;;
-  *) die "no release archive for $(uname -s); on Windows run install.ps1, elsewhere: cargo install --locked uorust" ;;
+  *) die "no release archive for $(uname -s); on Windows run install.ps1, elsewhere: $source_build" ;;
 esac
 case $(uname -m) in
   x86_64 | amd64) arch=x86_64 ;;
   aarch64 | arm64) arch=aarch64 ;;
-  *) die "no release archive for $(uname -m); build from source: cargo install --locked uorust" ;;
+  *) die "no release archive for $(uname -m); build from source: $source_build" ;;
 esac
 # A macOS shell under Rosetta reports x86_64 on Apple silicon: take the native build.
 if [ "$os" = apple-darwin ] && [ "$arch" = x86_64 ] && [ "$(sysctl -n sysctl.proc_translated 2>/dev/null || echo 0)" = 1 ]; then
